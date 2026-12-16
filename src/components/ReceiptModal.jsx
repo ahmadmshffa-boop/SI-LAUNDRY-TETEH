@@ -2,10 +2,7 @@ import React, { useState } from 'react';
 import {
   Printer,
   Waves,
-  Clock3,
-  CheckCircle2,
   QrCode,
-  AlertCircle,
   Copy,
   Check,
   ScanSearch,
@@ -14,24 +11,45 @@ import {
   Calendar,
   User,
   ShieldCheck,
-  Receipt
+  Receipt,
+  MessageSquare
 } from 'lucide-react';
 import Modal from './Modal';
 import Badge from './Badge';
-import { money, dateFmt, dateTime } from '../data/formatters';
+import { money, dateTime } from '../data/formatters';
 
 export default function ReceiptModal({
   transaction,
   customer,
   service,
+  storeSettings,
   onClose,
   onTrackTransaction,
+  onSendWhatsapp,
   onNotify
 }) {
   const [copied, setCopied] = useState(false);
   const [paperFormat, setPaperFormat] = useState('thermal58'); // 'thermal58' | 'standard'
 
   if (!transaction) return null;
+
+  const resolvedCustomer = customer || transaction.customer || {
+    id: transaction.customerId,
+    name: transaction.customerName || 'Pelanggan',
+    phone: '-',
+    address: 'Ambil di Toko'
+  };
+  const resolvedService = service || transaction.service || {
+    id: transaction.serviceId,
+    name: transaction.serviceName || 'Layanan Laundry',
+    unit: transaction.unit || 'kg',
+    price: transaction.unitPrice || 0
+  };
+  const outletName = storeSettings?.outletName || 'TETEH LAUNDRY';
+  const outletTagline = storeSettings?.outletTagline || 'WET CLEAN & EXPRESS SERVICE';
+  const outletAddress = storeSettings?.outletAddress || 'Jl. ROOS BARAT 4 Jakarta Selatan';
+  const outletPhone = storeSettings?.outletPhone || '0857-7265-4880';
+  const outletNib = storeSettings?.outletNib || '021 8304279';
 
   const handlePrint = () => {
     const slipElement =
@@ -205,11 +223,11 @@ export default function ReceiptModal({
                 <div className="thermal-logo-box">
                   <Waves size={20} />
                 </div>
-                <h3 className="thermal-shop-name">TETEH LAUNDRY</h3>
-                <span className="thermal-shop-sub">WET CLEAN &amp; EXPRESS SERVICE</span>
+                <h3 className="thermal-shop-name">{outletName}</h3>
+                <span className="thermal-shop-sub">{outletTagline}</span>
                 <p className="thermal-address">
-                  Jl.ROOS BARAT 4 Jakarta Selatan<br />
-                  Telp/WA: 0857-7265-4880 &bull; NIB: 021 8304279
+                  {outletAddress}<br />
+                  Telp/WA: {outletPhone} &bull; NIB: {outletNib}
                 </p>
               </div>
 
@@ -245,19 +263,19 @@ export default function ReceiptModal({
               <div className="thermal-meta-list">
                 <div className="thermal-row">
                   <span>PELANGGAN</span>
-                  <strong>{customer?.name || 'Pelanggan'}</strong>
+                  <strong>{resolvedCustomer?.name || 'Pelanggan'}</strong>
                 </div>
                 <div className="thermal-row">
                   <span>ID MEMBER</span>
-                  <span>CUST-{String(customer?.id || 1).padStart(4, '0')}</span>
+                  <span>CUST-{String(resolvedCustomer?.id || 1).padStart(4, '0')}</span>
                 </div>
                 <div className="thermal-row">
                   <span>NO. HP / WA</span>
-                  <span>{customer?.phone || '-'}</span>
+                  <span>{resolvedCustomer?.phone || '-'}</span>
                 </div>
                 <div className="thermal-row">
                   <span>ALAMAT</span>
-                  <span className="thermal-address-text">{customer?.address || 'Ambil di Toko'}</span>
+                  <span className="thermal-address-text">{resolvedCustomer?.address || 'Ambil di Toko'}</span>
                 </div>
               </div>
 
@@ -266,12 +284,12 @@ export default function ReceiptModal({
               {/* Rincian Layanan & Tarif (Gaya Kasir Thermal Ringkas) */}
               <div className="thermal-order-block">
                 <div className="thermal-item-title">
-                  <strong>{service?.name || 'Layanan Laundry'}</strong>
+                  <strong>{resolvedService?.name || 'Layanan Laundry'}</strong>
                 </div>
                 <div className="thermal-row thermal-item-calc">
                   <span>
-                    {transaction.quantity} {service?.unit === 'item' ? 'item' : 'kg'} &times;{' '}
-                    {money(transaction.unitPrice || service?.price || 0)}
+                    {transaction.quantity} {resolvedService?.unit === 'item' ? 'item' : 'kg'} &times;{' '}
+                    {money(transaction.unitPrice || resolvedService?.price || 0)}
                   </span>
                   <strong>{money(transaction.total)}</strong>
                 </div>
@@ -301,7 +319,7 @@ export default function ReceiptModal({
                 </div>
                 <div className="thermal-row">
                   <span>METODE BAYAR:</span>
-                  <span>{transaction.paymentMethod || 'Tunai'} (Simulasi)</span>
+                  <span>{transaction.paymentMethod || 'Tunai'}</span>
                 </div>
                 <div className="thermal-row">
                   <span>TERBAYAR:</span>
@@ -401,7 +419,7 @@ export default function ReceiptModal({
                 <div>
                   <span>Pelanggan,</span>
                   <div className="thermal-sig-space" />
-                  <strong>( {customer?.name || 'Pelanggan'} )</strong>
+                  <strong>( {resolvedCustomer?.name || 'Pelanggan'} )</strong>
                 </div>
                 <div>
                   <span>Kasir,</span>
@@ -429,18 +447,18 @@ export default function ReceiptModal({
                 </div>
                 <div className="official-brand-text">
                   <div className="official-company-title">
-                    <h2>TETEH LAUNDRY &amp; DRY CLEANING</h2>
-                    <span className="official-legal-tag">TERDAFTAR &bull; NIB 021 8304279</span>
+                    <h2>{outletName}</h2>
+                    <span className="official-legal-tag">TERDAFTAR &bull; NIB {outletNib}</span>
                   </div>
                   <p className="official-tagline">
-                    Layanan Cuci Kiloan, Satuan Premium, Bed Cover &amp; Wet Clean Terstandarisasi
+                    {outletTagline}
                   </p>
                   <div className="official-contact-strip">
                     <span>
-                      <MapPin size={12} /> Jl. ROOS BARAT. 05, Bukit Duri, Jakarta Selatan 12840
+                      <MapPin size={12} /> {outletAddress}
                     </span>
                     <span>
-                      <Phone size={12} /> Hotline / WA: 0857-7265-4880 &bull; Buka 07.00 - 21.00 WIB
+                      <Phone size={12} /> Hotline / WA: {outletPhone} &bull; Buka 07.00 - 21.00 WIB
                     </span>
                   </div>
                 </div>
@@ -469,18 +487,18 @@ export default function ReceiptModal({
                 </div>
                 <div className="party-body">
                   <div className="party-name-row">
-                    <h4 className="party-name">{customer?.name || 'Pelanggan Umum'}</h4>
+                    <h4 className="party-name">{resolvedCustomer?.name || 'Pelanggan Umum'}</h4>
                     <span className="customer-id-chip">
-                      ID: CUST-{String(customer?.id || 1).padStart(4, '0')}
+                      ID: CUST-{String(resolvedCustomer?.id || 1).padStart(4, '0')}
                     </span>
                   </div>
                   <div className="party-meta-item">
                     <span className="meta-label">No. Handphone / WhatsApp:</span>
-                    <strong className="meta-value text-dark">{customer?.phone || '-'}</strong>
+                    <strong className="meta-value text-dark">{resolvedCustomer?.phone || '-'}</strong>
                   </div>
                   <div className="party-meta-item">
                     <span className="meta-label">Alamat / Lokasi Pengantaran:</span>
-                    <span className="meta-value">{customer?.address || 'Antar / Ambil Mandiri di Toko'}</span>
+                    <span className="meta-value">{resolvedCustomer?.address || 'Antar / Ambil Mandiri di Toko'}</span>
                   </div>
                 </div>
               </div>
@@ -505,8 +523,8 @@ export default function ReceiptModal({
                     <div>
                       <span className="meta-label">Layanan &amp; Kuantitas:</span>
                       <strong className="meta-value text-dark">
-                        {service?.name || 'Layanan Laundry'} &bull; {transaction.quantity}{' '}
-                        {service?.unit === 'item' ? 'Item' : 'Kg'}
+                        {resolvedService?.name || 'Layanan Laundry'} &bull; {transaction.quantity}{' '}
+                        {resolvedService?.unit === 'item' ? 'Item' : 'Kg'}
                       </strong>
                     </div>
                     <div>
@@ -525,7 +543,7 @@ export default function ReceiptModal({
                 <div className="payment-detail-list">
                   <div className="p-row">
                     <span>Metode Pembayaran:</span>
-                    <strong>{transaction.paymentMethod || 'Tunai'} (Simulasi)</strong>
+                    <strong>{transaction.paymentMethod || 'Tunai'}</strong>
                   </div>
                   <div className="p-row">
                     <span>Status Finansial:</span>
@@ -548,8 +566,8 @@ export default function ReceiptModal({
                 <div className="calc-row">
                   <span>Tarif &amp; Kuantitas:</span>
                   <span>
-                    {transaction.quantity} {service?.unit === 'item' ? 'item' : 'kg'} &times;{' '}
-                    {money(transaction.unitPrice || service?.price || 0)}
+                    {transaction.quantity} {resolvedService?.unit === 'item' ? 'item' : 'kg'} &times;{' '}
+                    {money(transaction.unitPrice || resolvedService?.price || 0)}
                   </span>
                 </div>
                 <div className="calc-row">
@@ -618,7 +636,7 @@ export default function ReceiptModal({
               <div className="signature-box">
                 <span className="sig-label">Tanda Tangan Pelanggan,</span>
                 <div className="sig-space" />
-                <strong className="sig-name">( {customer?.name || 'Pelanggan'} )</strong>
+                <strong className="sig-name">( {resolvedCustomer?.name || 'Pelanggan'} )</strong>
               </div>
               <div className="signature-center-watermark">
                 <span className="security-doc-text">TETEH Laundry Certified</span>
@@ -639,6 +657,15 @@ export default function ReceiptModal({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Tutup
           </button>
+          {onSendWhatsapp && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => onSendWhatsapp(transaction)}
+            >
+              <MessageSquare size={16} /> Kirim WA
+            </button>
+          )}
           {onTrackTransaction && (
             <button
               type="button"

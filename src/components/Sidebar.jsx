@@ -6,11 +6,11 @@ import {
   ClipboardList,
   ScanSearch,
   FileText,
+  UserCog,
+  Store,
   Waves,
   X,
-  ChevronDown,
   CircleHelp,
-  Settings,
   LogOut,
   Shield,
   UserCheck
@@ -20,37 +20,33 @@ export default function Sidebar({
   page,
   setPage,
   role,
-  setRole,
   username,
   mobileNav,
   setMobileNav,
   activeCount,
+  storeSettings,
   onLogout,
   onShowHelp
 }) {
+  const isAdmin = String(role).toUpperCase() === 'ADMIN';
+  const roleDisplay = isAdmin ? 'Admin' : 'Pegawai';
+
   const allNavItems = [
     { name: 'Dashboard', icon: LayoutDashboard, adminOnly: false },
     { name: 'Pelanggan', icon: Users, adminOnly: false },
     { name: 'Layanan & Harga', icon: Shirt, adminOnly: true },
     { name: 'Transaksi', icon: ClipboardList, adminOnly: false },
     { name: 'Tracking Cucian', icon: ScanSearch, adminOnly: false },
-    { name: 'Laporan', icon: FileText, adminOnly: true }
+    { name: 'Laporan', icon: FileText, adminOnly: true },
+    { name: 'Kelola Akun', icon: UserCog, adminOnly: true },
+    { name: 'Pengaturan Outlet', icon: Store, adminOnly: true }
   ];
 
-  const visibleNav = allNavItems.filter((item) => (role === 'Pegawai' ? !item.adminOnly : true));
+  const visibleNav = allNavItems.filter((item) => (isAdmin ? true : !item.adminOnly));
 
   const handleNavClick = (name) => {
     setPage(name);
     setMobileNav(false);
-  };
-
-  const toggleRole = () => {
-    const nextRole = role === 'Admin' ? 'Pegawai' : 'Admin';
-    setRole(nextRole);
-    // If on an admin-only page and switching to Pegawai, redirect to Transaksi or Dashboard
-    if (nextRole === 'Pegawai' && (page === 'Laporan' || page === 'Layanan & Harga')) {
-      setPage('Dashboard');
-    }
   };
 
   return (
@@ -77,24 +73,22 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* Workspace Card with Demo Role Switcher */}
+        {/* Workspace Card with Authenticated Role Badge */}
         <div className="workspace">
           <div className="workspace-icon">
             <Shirt size={17} />
           </div>
           <div>
-            <b>TETEH Laundry</b>
-            <small>BUKIT DURI</small>
+            <b>{storeSettings?.outletName || 'TETEH Laundry'}</b>
+            <small>{storeSettings?.branchLabel || 'BUKIT DURI'}</small>
           </div>
-          <button
-            type="button"
+          <span
             className="role-switch-badge"
-            onClick={toggleRole}
-            title="Klik untuk ganti peran demo (Admin / Pegawai)"
+            title={`Hak akses aktif: ${roleDisplay}`}
           >
-            {role === 'Admin' ? <Shield size={11} /> : <UserCheck size={11} />}
-            <span>{role}</span>
-          </button>
+            {isAdmin ? <Shield size={11} /> : <UserCheck size={11} />}
+            <span>{roleDisplay}</span>
+          </span>
         </div>
 
         {/* Navigation Section */}
@@ -120,11 +114,11 @@ export default function Sidebar({
           })}
         </nav>
 
-        {/* Pegawai Notice if any */}
-        {role === 'Pegawai' && (
+        {/* Staff Notice */}
+        {!isAdmin && (
           <div className="pegawai-role-note">
             <small>
-              <strong>Mode Pegawai:</strong> Akses katalog layanan &amp; laporan keuangan dibatasi untuk Admin/Pemilik.
+              <strong>Mode Staff:</strong> Akses layanan, laporan keuangan, dan kelola akun khusus untuk Admin/Pemilik.
             </small>
           </div>
         )}
@@ -143,10 +137,10 @@ export default function Sidebar({
           </div>
 
           <div className="profile">
-            <div className="avatar">{username.slice(0, 1).toUpperCase()}</div>
+            <div className="avatar">{(username || 'U').slice(0, 1).toUpperCase()}</div>
             <div className="profile-info">
               <b>{username}</b>
-              <span>{role} &bull; Mode Demo</span>
+              <span>{roleDisplay} &bull; Terhubung API</span>
             </div>
             <button
               type="button"

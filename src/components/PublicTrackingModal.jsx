@@ -1,40 +1,87 @@
 import React, { useState } from 'react';
-import { Search, ScanSearch, CheckCircle2, Clock3, Waves, ArrowRight, Printer, AlertCircle, ArrowLeft, Check } from 'lucide-react';
+import {
+  Search,
+  ScanSearch,
+  CheckCircle2,
+  Clock3,
+  Waves,
+  ArrowRight,
+  Printer,
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  RefreshCw
+} from 'lucide-react';
 import Badge from './Badge';
 import { money, dateFmt, dateTime, statusClass } from '../data/formatters';
+import { trackingApi } from '../services/api';
 
-export default function PublicTrackingModal({ transactions = [], services = [], onClose, onOpenReceipt }) {
+const FALLBACK_SAMPLE_CODES = ['LDR-20261011-001', 'LDR-20261011-002', 'LDR-20261010-003'];
+
+export default function PublicTrackingModal({
+  transactions = [],
+  services = [],
+  onClose,
+  onOpenReceipt
+}) {
   const [trackCode, setTrackCode] = useState('');
+  const [matchedTx, setMatchedTx] = useState(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const trimmedCode = trackCode.trim();
-  const matchedTx = transactions.find(
-    (t) => t.code.toLowerCase() === trimmedCode.toLowerCase()
-  );
+  const performLookup = async (rawCode) => {
+    const trimmed = String(rawCode || '').trim();
+    if (!trimmed) {
+      setErrorMessage('Silakan masukkan nomor transaksi yang tertera pada nota.');
+      setHasSearched(false);
+      setMatchedTx(null);
+      return;
+    }
 
-  const service = matchedTx ? services.find((s) => s.id === matchedTx.serviceId) : null;
+    setLoading(true);
+    setHasSearched(true);
+    setErrorMessage('');
+
+    try {
+      const res = await trackingApi.lookup(trimmed);
+      setMatchedTx(res.data || null);
+      if (!res.data) {
+        setErrorMessage(`Nomor transaksi "${trimmed}" tidak ditemukan.`);
+      }
+    } catch (err) {
+      setMatchedTx(null);
+      setErrorMessage(
+        err.message ||
+          `Nomor transaksi "${trimmed}" tidak ditemukan. Pastikan format nomor nota sesuai (Contoh: LDR-20261011-001).`
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSearch = (e) => {
     e?.preventDefault();
-    if (!trimmedCode) {
-      setErrorMessage('Silakan masukkan nomor transaksi yang tertera pada nota.');
-      setHasSearched(false);
-      return;
-    }
-    setHasSearched(true);
-    if (!matchedTx) {
-      setErrorMessage(`Nomor transaksi "${trimmedCode}" tidak ditemukan. Pastikan format nomor nota sesuai (Contoh: LDR-20261011-001).`);
-    } else {
-      setErrorMessage('');
-    }
+    performLookup(trackCode);
   };
 
   const handleQuickSample = (sampleCode) => {
     setTrackCode(sampleCode);
-    setHasSearched(true);
-    setErrorMessage('');
+    performLookup(sampleCode);
   };
+
+  const sampleList =
+    transactions.length > 0
+      ? transactions.slice(0, 3).map((t) => ({ code: t.code, status: t.status }))
+      : FALLBACK_SAMPLE_CODES.map((code) => ({ code, status: null }));
+
+  const resolvedService =
+    matchedTx && !matchedTx.serviceName
+      ? services.find((s) => s.id === matchedTx.serviceId)
+      : null;
+
+  const serviceName = matchedTx?.serviceName || matchedTx?.service?.name || resolvedService?.name || 'Laundry';
+  const serviceUnit = matchedTx?.unit || matchedTx?.service?.unit || resolvedService?.unit || 'kg';
 
   return (
     <div className="public-track-fullscreen" role="dialog" aria-modal="true">
@@ -80,22 +127,36 @@ export default function PublicTrackingModal({ transactions = [], services = [], 
                 autoFocus
               />
             </div>
-            <button type="submit" className="btn btn-primary public-submit-btn">
-              Lacak Cucian <ArrowRight size={16} />
+            <button
+              type="submit"
+              className="btn btn-primary public-submit-btn"
+              disabled={loading}
+            >
+              {loading ? (
+                <>
+                  <RefreshCw size={16} className="spin-icon" /> Mencari...
+                </>
+              ) : (
+                <>
+                  Lacak Cucian <ArrowRight size={16} />
+                </>
+              )}
             </button>
           </form>
 
           {/* Quick sample chips */}
           <div className="quick-samples">
             <span className="qs-label">Coba nomor contoh:</span>
-            {transactions.slice(0, 3).map((t) => (
+            {sampleList.map((item) => (
               <button
-                key={t.id}
+                key={item.code}
                 type="button"
                 className="sample-chip"
-                onClick={() => handleQuickSample(t.code)}
+                onClick={() => handleQuickSample(item.code)}
+                disabled={loading}
               >
-                {t.code} ({t.status})
+                {item.code}
+                {item.status ? ` (${item.status})` : ''}
               </button>
             ))}
           </div>
@@ -109,7 +170,7 @@ export default function PublicTrackingModal({ transactions = [], services = [], 
         </div>
 
         {/* Result area */}
-        {matchedTx && (
+        {matchedTx && !loading && (
           <div className="tracking-result-grid public-result-grid">
             {/* Timeline section */}
             <section className="panel tracking-result">
@@ -139,7 +200,7 @@ export default function PublicTrackingModal({ transactions = [], services = [], 
               </div>
 
               {/* Status journey timeline */}
-              <h4 className="section-mini-title">Riwayat & Perjalanan Pengerjaan</h4>
+              <h4 className="section-mini-title">Riwayat &amp; Perjalanan Pengerjaan</h4>
               <div className="status-timeline">
                 {matchedTx.statusHistory?.map((h, i) => (
                   <div className="timeline-item" key={i}>
@@ -176,14 +237,20 @@ export default function PublicTrackingModal({ transactions = [], services = [], 
                   <span>Nomor Nota</span>
                   <b>{matchedTx.code}</b>
                 </div>
+                {matchedTx.customerName && (
+                  <div className="info-row">
+                    <span>Pelanggan</span>
+                    <b>{matchedTx.customerName}</b>
+                  </div>
+                )}
                 <div className="info-row">
                   <span>Paket Layanan</span>
-                  <b>{service?.name || 'Laundry'}</b>
+                  <b>{serviceName}</b>
                 </div>
                 <div className="info-row">
                   <span>Jumlah Cucian</span>
                   <b>
-                    {matchedTx.quantity} {service?.unit || 'kg'}
+                    {matchedTx.quantity} {serviceUnit}
                   </b>
                 </div>
                 <div className="info-row">
@@ -200,13 +267,15 @@ export default function PublicTrackingModal({ transactions = [], services = [], 
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="outline-full"
-                onClick={() => onOpenReceipt(matchedTx)}
-              >
-                <Printer size={16} /> Lihat / Cetak Nota Transaksi
-              </button>
+              {onOpenReceipt && (
+                <button
+                  type="button"
+                  className="outline-full"
+                  onClick={() => onOpenReceipt(matchedTx)}
+                >
+                  <Printer size={16} /> Lihat / Cetak Nota Transaksi
+                </button>
+              )}
 
               <div className="support-note">
                 <CheckCircle2 size={18} className="text-success" />
@@ -218,7 +287,7 @@ export default function PublicTrackingModal({ transactions = [], services = [], 
           </div>
         )}
 
-        {!matchedTx && !hasSearched && (
+        {!matchedTx && !hasSearched && !loading && (
           <div className="public-track-placeholder panel">
             <ScanSearch size={44} className="placeholder-icon" />
             <h4>Cari status cucian Anda sekarang</h4>
@@ -228,7 +297,7 @@ export default function PublicTrackingModal({ transactions = [], services = [], 
 
         {/* Footer */}
         <div className="public-track-footer">
-          <span>TETEH Laundry  &bull; TRACKING STATUS</span>
+          <span>TETEH Laundry &bull; TRACKING STATUS</span>
           <button type="button" className="inline-link" onClick={onClose}>
             Masuk sebagai Admin / Pegawai
           </button>

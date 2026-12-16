@@ -1,19 +1,17 @@
 import React from 'react';
-import { Menu, Bell, ChevronDown, Shield, UserCheck } from 'lucide-react';
+import { Menu, Bell, Shield, UserCheck, LogOut } from 'lucide-react';
 
 export default function Header({
   page,
   username,
   role,
-  setRole,
+  apiStatus = 'online',
   setMobileNav,
+  onLogout,
   onNotify
 }) {
-  const toggleRole = () => {
-    const nextRole = role === 'Admin' ? 'Pegawai' : 'Admin';
-    setRole(nextRole);
-    onNotify(`Beralih ke peran ${nextRole}`);
-  };
+  const isAdmin = String(role).toUpperCase() === 'ADMIN';
+  const roleDisplay = isAdmin ? 'Admin' : 'Pegawai';
 
   return (
     <header className="topbar">
@@ -34,25 +32,21 @@ export default function Header({
       </div>
 
       <div className="topbar-right">
-        <div className="live-chip">
-          <span /> Sistem Operasional Berjalan
+        <div className={`live-chip ${apiStatus === 'offline' ? 'live-chip-offline' : ''}`}>
+          <span /> {apiStatus === 'offline' ? 'Server API Tidak Terjangkau' : 'Terhubung ke API'}
         </div>
 
-        {/* Quick Role switcher chip */}
-        <button
-          type="button"
-          className="top-role-pill"
-          onClick={toggleRole}
-          title="Klik untuk beralih mode demo Admin / Pegawai"
-        >
-          {role === 'Admin' ? <Shield size={12} /> : <UserCheck size={12} />}
-          <span>Peran: <strong>{role}</strong></span>
-        </button>
+        <div className="top-role-pill" title={`Login sebagai ${roleDisplay}`}>
+          {isAdmin ? <Shield size={12} /> : <UserCheck size={12} />}
+          <span>
+            Peran: <strong>{roleDisplay}</strong>
+          </span>
+        </div>
 
         <button
           type="button"
           className="icon-btn notification-btn"
-          onClick={() => onNotify('Semua cucian aktif terpantau dengan baik')}
+          onClick={() => onNotify('Semua data tersinkronisasi dengan server backend')}
           aria-label="Notifikasi sistem"
         >
           <Bell size={18} />
@@ -61,13 +55,23 @@ export default function Header({
 
         <div className="top-profile">
           <div className="avatar small-avatar">
-            {username.slice(0, 1).toUpperCase()}
+            {(username || 'U').slice(0, 1).toUpperCase()}
           </div>
           <div>
             <b>{username}</b>
-            <span>{role} &bull; Demo</span>
+            <span>{roleDisplay} &bull; Aktif</span>
           </div>
         </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm header-logout-btn"
+          onClick={onLogout}
+          title="Keluar / Logout"
+        >
+          <LogOut size={14} />
+          <span>Keluar</span>
+        </button>
       </div>
     </header>
   );

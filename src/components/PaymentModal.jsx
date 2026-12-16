@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
-import { CreditCard, CheckCircle2, AlertCircle } from 'lucide-react';
+import { CheckCircle2, AlertCircle } from 'lucide-react';
 import Modal from './Modal';
 import { money, PAYMENT_STATUSES, PAYMENT_METHODS } from '../data/formatters';
 
-export default function PaymentModal({ transaction, customer, onClose, onSave }) {
-  if (!transaction) return null;
+export default function PaymentModal({
+  transaction,
+  customer,
+  submitting = false,
+  onClose,
+  onSave
+}) {
+  const [paymentStatus, setPaymentStatus] = useState(transaction?.paymentStatus || 'Belum Bayar');
+  const [paymentMethod, setPaymentMethod] = useState(transaction?.paymentMethod || 'Tunai');
 
-  const [paymentStatus, setPaymentStatus] = useState(transaction.paymentStatus || 'Belum Bayar');
-  const [paymentMethod, setPaymentMethod] = useState(transaction.paymentMethod || 'Tunai');
+  if (!transaction) return null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -20,7 +26,7 @@ export default function PaymentModal({ transaction, customer, onClose, onSave })
   return (
     <Modal
       title="Perbarui Status Pembayaran"
-      eyebrow="SIMULASI KASIR & PEMBAYARAN"
+      eyebrow="KASIR & PEMBAYARAN TRANSAKSI"
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="modal-form">
@@ -31,7 +37,7 @@ export default function PaymentModal({ transaction, customer, onClose, onSave })
           </div>
           <div className="psb-row">
             <span>Pelanggan:</span>
-            <b>{customer?.name || 'Pelanggan'}</b>
+            <b>{customer?.name || transaction.customer?.name || 'Pelanggan'}</b>
           </div>
           <div className="psb-row highlight">
             <span>Total Tagihan:</span>
@@ -44,6 +50,7 @@ export default function PaymentModal({ transaction, customer, onClose, onSave })
           <select
             value={paymentStatus}
             onChange={(e) => setPaymentStatus(e.target.value)}
+            disabled={submitting}
           >
             {PAYMENT_STATUSES.map((st) => (
               <option key={st} value={st}>
@@ -54,10 +61,11 @@ export default function PaymentModal({ transaction, customer, onClose, onSave })
         </label>
 
         <label>
-          Metode Pembayaran (Simulasi)
+          Metode Pembayaran
           <select
             value={paymentMethod}
             onChange={(e) => setPaymentMethod(e.target.value)}
+            disabled={submitting}
           >
             {PAYMENT_METHODS.map((m) => (
               <option key={m} value={m}>
@@ -70,16 +78,16 @@ export default function PaymentModal({ transaction, customer, onClose, onSave })
         <div className="helper-note">
           <AlertCircle size={15} />
           <span>
-            Simulasi front-end: tidak ada pemrosesan transaksi keuangan atau payment gateway sungguhan.
+            Perubahan status dan metode pembayaran akan langsung disimpan ke database transaksi.
           </span>
         </div>
 
         <div className="modal-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={submitting}>
             Batal
           </button>
-          <button type="submit" className="btn btn-primary">
-            <CheckCircle2 size={16} /> Simpan Pembayaran
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            <CheckCircle2 size={16} /> {submitting ? 'Menyimpan...' : 'Simpan Pembayaran'}
           </button>
         </div>
       </form>

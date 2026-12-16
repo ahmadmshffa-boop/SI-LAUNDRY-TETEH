@@ -1,5 +1,5 @@
 import React from 'react';
-import { Phone, MapPin, ClipboardList, Wallet, Eye, Printer, X, Sparkles } from 'lucide-react';
+import { Phone, MapPin, ClipboardList, Eye, Printer } from 'lucide-react';
 import Modal from './Modal';
 import Badge from './Badge';
 import { money, dateFmt } from '../data/formatters';
@@ -8,15 +8,25 @@ export default function CustomerDetailModal({
   customer,
   transactions = [],
   services = [],
+  loading = false,
   onClose,
   onOpenReceipt,
   onTrackTransaction
 }) {
   if (!customer) return null;
 
-  const customerTx = transactions.filter((t) => t.customerId === customer.id);
-  const totalSpent = customerTx.reduce((sum, t) => sum + (t.paymentStatus === 'Lunas' ? t.total : 0), 0);
-  const activeTxCount = customerTx.filter((t) => !['Siap Diambil', 'Selesai/Diserahkan'].includes(t.status)).length;
+  const customerTx =
+    Array.isArray(customer.transactions) && customer.transactions.length > 0
+      ? customer.transactions
+      : transactions.filter((t) => t.customerId === customer.id);
+
+  const totalSpent = customerTx.reduce(
+    (sum, t) => sum + (t.paymentStatus === 'Lunas' ? Number(t.total) || 0 : 0),
+    0
+  );
+  const activeTxCount = customerTx.filter(
+    (t) => !['Siap Diambil', 'Selesai/Diserahkan'].includes(t.status)
+  ).length;
 
   const serviceById = (id) => services.find((s) => s.id === Number(id));
 
@@ -31,7 +41,7 @@ export default function CustomerDetailModal({
         {/* Customer Header Info */}
         <div className="customer-info-strip">
           <div className="cust-avatar-large">
-            {customer.name.slice(0, 2).toUpperCase()}
+            {(customer.name || 'P').slice(0, 2).toUpperCase()}
           </div>
           <div className="cust-info-main">
             <h3>{customer.name}</h3>
@@ -65,7 +75,11 @@ export default function CustomerDetailModal({
         {/* Transactions list */}
         <div className="cust-history-heading">
           <h4>Riwayat Pesanan Laundry ({customerTx.length})</h4>
-          <small>Daftar seluruh transaksi yang pernah dilakukan pelanggan ini</small>
+          <small>
+            {loading
+              ? 'Menyinkronkan riwayat transaksi dari server...'
+              : 'Daftar seluruh transaksi yang pernah dilakukan pelanggan ini'}
+          </small>
         </div>
 
         {customerTx.length === 0 ? (
@@ -89,7 +103,9 @@ export default function CustomerDetailModal({
               </thead>
               <tbody>
                 {customerTx.map((t) => {
-                  const s = serviceById(t.serviceId);
+                  const s = t.service || serviceById(t.serviceId);
+                  const svcName = t.serviceName || s?.name || '-';
+                  const svcUnit = t.unit || s?.unit || 'kg';
                   return (
                     <tr key={t.id}>
                       <td>
@@ -97,9 +113,9 @@ export default function CustomerDetailModal({
                       </td>
                       <td>{dateFmt(t.createdAt)}</td>
                       <td>
-                        {s?.name || '-'}
+                        {svcName}
                         <small className="cell-sub">
-                          {t.quantity} {s?.unit || 'kg'}
+                          {t.quantity} {svcUnit}
                         </small>
                       </td>
                       <td className="amount">{money(t.total)}</td>

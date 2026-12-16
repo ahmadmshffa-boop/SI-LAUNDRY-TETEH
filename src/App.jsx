@@ -1,8 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  LayoutDashboard,
-  Users,
-  Shirt,
   ClipboardList,
   Search,
   Plus,
@@ -10,18 +7,15 @@ import {
   CheckCircle2,
   Wallet,
   PackageCheck,
-  MoreHorizontal,
   Eye,
   Pencil,
   Trash2,
   Download,
   Printer,
-  Filter,
   CalendarDays,
   Sparkles,
   Waves,
   CircleHelp,
-  Settings,
   ScanSearch,
   ArrowRight,
   CreditCard,
@@ -32,27 +26,35 @@ import {
   FileText,
   Shield,
   UserCheck,
-  ChevronRight,
   XCircle,
   RefreshCw,
   TrendingUp,
-  Tag
+  Shirt,
+  MessageSquare
 } from 'lucide-react';
 
-import { initialCustomers, initialServices, initialTransactions } from './data/seed';
 import {
   money,
   dateFmt,
   dateTime,
   timeOnly,
   statusClass,
-  paymentBadgeClass,
-  generateTxCode,
-  exportTransactionsToCSV,
-  STATUSES,
-  PAYMENT_STATUSES,
-  PAYMENT_METHODS
+  STATUSES
 } from './data/formatters';
+
+import {
+  healthApi,
+  authApi,
+  dashboardApi,
+  customerApi,
+  serviceApi,
+  transactionApi,
+  trackingApi,
+  reportApi,
+  settingsApi,
+  tokenStorage,
+  setUnauthorizedHandler
+} from './services/api';
 
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
@@ -65,41 +67,61 @@ import PaymentModal from './components/PaymentModal';
 import StatusModal from './components/StatusModal';
 import CustomerDetailModal from './components/CustomerDetailModal';
 import PublicTrackingModal from './components/PublicTrackingModal';
+import AccountPage from './components/accounts/AccountPage';
+import StoreSettingsPage from './components/StoreSettingsPage';
+import WhatsAppModal from './components/WhatsAppModal';
 
 export default function App() {
-  // Authentication & Demo Role State
-  const [logged, setLogged] = useState(false);
-  const [role, setRole] = useState('Admin'); // 'Admin' | 'Pegawai'
-  const [username, setUsername] = useState('Admin FreshFold');
+  // Authentication & Session State
+  const [currentUser, setCurrentUser] = useState(() => tokenStorage.getUser());
+  const [authChecking, setAuthChecking] = useState(() => Boolean(tokenStorage.getToken()));
   const [loginName, setLoginName] = useState('admin');
   const [password, setPassword] = useState('laundry123');
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [showPublicTracking, setShowPublicTracking] = useState(false);
+  const [apiStatus, setApiStatus] = useState('checking'); // 'checking' | 'online' | 'offline'
+
+  const logged = Boolean(currentUser && tokenStorage.getToken());
+  const role = currentUser?.role || 'STAFF';
+  const isAdmin = role === 'ADMIN';
+  const username = currentUser?.name || currentUser?.username || 'Pengguna';
 
   // Navigation & Shell State
   const [page, setPage] = useState('Dashboard');
   const [mobileNav, setMobileNav] = useState(false);
 
-  // Core Data State (in-memory demo data)
-  const [customers, setCustomers] = useState(initialCustomers);
-  const [services, setServices] = useState(initialServices);
-  const [transactions, setTransactions] = useState(initialTransactions);
+  // Core Data State (persisted on MySQL via REST API)
+  const [customers, setCustomers] = useState([]);
+  const [services, setServices] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [storeSettings, setStoreSettings] = useState(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState('');
 
   // Search & Filter State
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [trackCode, setTrackCode] = useState('');
+  const [trackedTx, setTrackedTx] = useState(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
   const [reportStart, setReportStart] = useState('');
   const [reportEnd, setReportEnd] = useState('');
+  const [reportData, setReportData] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
 
   // Notifications & Modals
   const [toast, setToast] = useState(null);
-  const [modal, setModal] = useState(null); // 'customer' | 'service' | 'transaction' | 'detail' | 'help'
+  const [modal, setModal] = useState(null); // 'customer' | 'service' | 'transaction' | 'help'
   const [editingItem, setEditingItem] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [selectedTxForReceipt, setSelectedTxForReceipt] = useState(null);
   const [selectedTxForPayment, setSelectedTxForPayment] = useState(null);
   const [selectedTxForStatus, setSelectedTxForStatus] = useState(null);
+  const [selectedTxForWhatsapp, setSelectedTxForWhatsapp] = useState(null);
   const [selectedCustomerForDetail, setSelectedCustomerForDetail] = useState(null);
+  const [customerDetailLoading, setCustomerDetailLoading] = useState(false);
 
   // Confirm Dialog State
   const [confirmDialog, setConfirmDialog] = useState({
@@ -129,12 +151,135 @@ export default function App() {
     paymentMethod: 'Tunai',
     note: ''
   });
+  const [txCustomerSearch, setTxCustomerSearch] = useState('');
+  const [txCustomerDropdownOpen, setTxCustomerDropdownOpen] = useState(false);
 
   // Helper Toast
-  const notify = (msg, type = 'success') => {
+  const notify = useCallback((msg, type = 'success') => {
     setToast({ message: msg, type });
-    setTimeout(() => setToast(null), 3000);
-  };
+    setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  // Check API Health & Verify Existing Session
+  useEffect(() => {
+    let active = true;
+
+    healthApi
+      .check()
+      .then(() => {
+        if (active) setApiStatus('online');
+      })
+      .catch(() => {
+        if (active) setApiStatus('offline');
+      });
+
+    const existingToken = tokenStorage.getToken();
+    if (existingToken) {
+      authApi
+        .me()
+        .then((res) => {
+          if (!active) return;
+          if (res.data) {
+            setCurrentUser(res.data);
+            tokenStorage.setUser(res.data);
+            setApiStatus('online');
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          tokenStorage.clear();
+          setCurrentUser(null);
+        })
+        .finally(() => {
+          if (active) setAuthChecking(false);
+        });
+    } else {
+      setAuthChecking(false);
+    }
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Global Unauthorized / Inactive Handler
+  useEffect(() => {
+    setUnauthorizedHandler((err) => {
+      tokenStorage.clear();
+      setCurrentUser(null);
+      setPage('Dashboard');
+      setLoginError(err.message || 'Sesi berakhir atau akun nonaktif.');
+      notify(err.message || 'Sesi berakhir, silakan login ulang.', 'error');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [notify]);
+
+  const loadWorkspaceData = useCallback(async () => {
+    if (!tokenStorage.getToken()) return;
+    setWorkspaceLoading(true);
+    setWorkspaceError('');
+    try {
+      const [dashRes, custRes, svcRes, txRes, storeRes] = await Promise.all([
+        dashboardApi.summary(),
+        customerApi.list({ limit: 50 }),
+        serviceApi.list({ activeOnly: false }),
+        transactionApi.list({ limit: 50 }),
+        settingsApi.getStore().catch(() => ({ data: null }))
+      ]);
+
+      setDashboardSummary(dashRes.data || null);
+      setCustomers(Array.isArray(custRes.data) ? custRes.data : []);
+      setServices(Array.isArray(svcRes.data) ? svcRes.data : []);
+      setTransactions(Array.isArray(txRes.data) ? txRes.data : []);
+      if (storeRes?.data) setStoreSettings(storeRes.data);
+      setApiStatus('online');
+    } catch (err) {
+      setWorkspaceError(err.message || 'Gagal memuat data workspace dari server API.');
+      if (err.status === 0) setApiStatus('offline');
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (logged) {
+      loadWorkspaceData();
+    }
+  }, [logged, loadWorkspaceData]);
+
+  const refreshDashboardAndTransactions = useCallback(async () => {
+    try {
+      const [dashRes, txRes] = await Promise.all([
+        dashboardApi.summary(),
+        transactionApi.list({ limit: 50 })
+      ]);
+      setDashboardSummary(dashRes.data || null);
+      setTransactions(Array.isArray(txRes.data) ? txRes.data : []);
+    } catch {
+      // ignore background refresh error
+    }
+  }, []);
+
+  // Fetch Reports when on Laporan page
+  const loadReport = useCallback(async () => {
+    if (!logged || !isAdmin || page !== 'Laporan') return;
+    setReportLoading(true);
+    try {
+      const res = await reportApi.getTransactions({
+        startDate: reportStart,
+        endDate: reportEnd
+      });
+      setReportData(res.data || null);
+    } catch (err) {
+      notify(err.message || 'Gagal memuat laporan transaksi', 'error');
+    } finally {
+      setReportLoading(false);
+    }
+  }, [logged, isAdmin, page, reportStart, reportEnd, notify]);
+
+  useEffect(() => {
+    loadReport();
+  }, [loadReport]);
 
   // Lookups
   const customerById = (id) => customers.find((c) => c.id === Number(id));
@@ -144,20 +289,25 @@ export default function App() {
   const filteredCustomers = useMemo(() => {
     const q = query.toLowerCase();
     return customers.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q) || (c.address && c.address.toLowerCase().includes(q))
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
+        (c.address && c.address.toLowerCase().includes(q))
     );
   }, [customers, query]);
 
   const filteredServices = useMemo(() => {
     const q = query.toLowerCase();
-    return services.filter((s) => s.name.toLowerCase().includes(q) || s.unit.toLowerCase().includes(q));
+    return services.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.unit.toLowerCase().includes(q)
+    );
   }, [services, query]);
 
   const filteredTransactions = useMemo(() => {
     const q = query.toLowerCase();
     return transactions.filter((t) => {
-      const c = customerById(t.customerId);
-      const s = serviceById(t.serviceId);
+      const c = t.customer || customerById(t.customerId);
+      const s = t.service || serviceById(t.serviceId);
       const matchesQuery =
         t.code.toLowerCase().includes(q) ||
         (c?.name && c.name.toLowerCase().includes(q)) ||
@@ -169,8 +319,8 @@ export default function App() {
     });
   }, [transactions, query, statusFilter, customers, services]);
 
-  // Report Filtered Transactions
   const reportTransactions = useMemo(() => {
+    if (reportData?.transactions) return reportData.transactions;
     return transactions.filter((t) => {
       const txDate = new Date(t.createdAt);
       if (reportStart) {
@@ -183,56 +333,88 @@ export default function App() {
       }
       return true;
     });
-  }, [transactions, reportStart, reportEnd]);
+  }, [reportData, transactions, reportStart, reportEnd]);
 
-  // KPI Calculations (Strict adherence to IMPLEMENTATION_PLAN.md)
+  // KPI Values (from backend summary with fallback)
   const todayKey = new Date().toDateString();
-  const todayTransactions = transactions.filter((t) => new Date(t.createdAt).toDateString() === todayKey);
-  const revenuePaid = transactions.filter((t) => t.paymentStatus === 'Lunas').reduce((sum, t) => sum + t.total, 0);
-  const activeCount = transactions.filter((t) => !['Siap Diambil', 'Selesai/Diserahkan'].includes(t.status)).length;
-  const readyCount = transactions.filter((t) => t.status === 'Siap Diambil').length;
+  const todayCount =
+    dashboardSummary?.kpis?.todayTransactionsCount ??
+    transactions.filter((t) => new Date(t.createdAt).toDateString() === todayKey).length;
+  const revenuePaid =
+    dashboardSummary?.kpis?.revenuePaid ??
+    transactions
+      .filter((t) => t.paymentStatus === 'Lunas')
+      .reduce((sum, t) => sum + t.total, 0);
+  const activeCount =
+    dashboardSummary?.kpis?.activeCount ??
+    transactions.filter((t) => !['Siap Diambil', 'Selesai/Diserahkan'].includes(t.status)).length;
+  const readyCount =
+    dashboardSummary?.kpis?.readyCount ??
+    transactions.filter((t) => t.status === 'Siap Diambil').length;
 
-  // Login handler
-  const handleLogin = (e) => {
+  // Login handler (POST /api/v1/auth/login)
+  const handleLogin = async (e) => {
     e.preventDefault();
     if (!loginName.trim()) {
-      setLoginError('Silakan masukkan nama pengguna.');
+      setLoginError('Silakan masukkan username atau email.');
       return;
     }
-    if (password.length < 4) {
-      setLoginError('Kata sandi minimal 4 karakter.');
+    if (!password) {
+      setLoginError('Silakan masukkan kata sandi.');
       return;
     }
 
-    const displayName =
-      loginName.toLowerCase() === 'admin'
-        ? 'Admin FreshFold'
-        : loginName.toLowerCase() === 'pegawai'
-        ? 'Staf Operasional'
-        : loginName;
-
-    setUsername(displayName);
-    setLogged(true);
+    setLoginSubmitting(true);
     setLoginError('');
-    notify(`Selamat datang, ${displayName} (${role})`);
+    try {
+      const res = await authApi.login({
+        identifier: loginName.trim(),
+        password
+      });
+      const { token, user } = res.data || {};
+      if (!token || !user) {
+        throw new Error('Respons login dari server tidak valid.');
+      }
+      tokenStorage.setToken(token);
+      tokenStorage.setUser(user);
+      setCurrentUser(user);
+      setApiStatus('online');
+      setPage('Dashboard');
+      notify(`Selamat datang, ${user.name} (${user.role === 'ADMIN' ? 'Admin' : 'Pegawai'})`);
+    } catch (err) {
+      setLoginError(err.message || 'Gagal masuk ke sistem.');
+      if (err.status === 0) setApiStatus('offline');
+    } finally {
+      setLoginSubmitting(false);
+    }
   };
 
-  const handleLogout = () => {
-    setLogged(false);
-    setPage('Dashboard');
-    notify('Berhasil keluar dari sesi demo');
+  const handleLogout = async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // proceed clearing client session even if server logout call fails
+    } finally {
+      tokenStorage.clear();
+      setCurrentUser(null);
+      setTransactions([]);
+      setCustomers([]);
+      setServices([]);
+      setDashboardSummary(null);
+      setTrackedTx(null);
+      setPage('Dashboard');
+      notify('Berhasil keluar dari sesi');
+    }
   };
 
-  // Quick login presets
+  // Quick login credential presets (still authenticates against real backend!)
   const applyDemoPreset = (presetRole) => {
     if (presetRole === 'Admin') {
       setLoginName('admin');
       setPassword('laundry123');
-      setRole('Admin');
     } else {
       setLoginName('pegawai');
       setPassword('laundry123');
-      setRole('Pegawai');
     }
   };
 
@@ -247,7 +429,7 @@ export default function App() {
     setModal('customer');
   };
 
-  const handleSaveCustomer = (e) => {
+  const handleSaveCustomer = async (e) => {
     e.preventDefault();
     if (!customerForm.name.trim()) {
       notify('Nama pelanggan wajib diisi', 'error');
@@ -258,33 +440,64 @@ export default function App() {
       return;
     }
 
-    if (editingItem) {
-      setCustomers((prev) =>
-        prev.map((c) => (c.id === editingItem.id ? { ...c, ...customerForm } : c))
-      );
-      notify(`Data pelanggan "${customerForm.name}" berhasil diperbarui`);
-    } else {
-      const newCustomer = {
-        id: Date.now(),
-        name: customerForm.name.trim(),
-        phone: customerForm.phone.trim(),
-        address: customerForm.address.trim()
-      };
-      setCustomers((prev) => [newCustomer, ...prev]);
-      notify(`Pelanggan "${newCustomer.name}" berhasil ditambahkan`);
+    const payload = {
+      name: customerForm.name.trim(),
+      phone: customerForm.phone.trim(),
+      address: customerForm.address.trim()
+    };
+
+    setSubmitting(true);
+    try {
+      if (editingItem) {
+        const res = await customerApi.update(editingItem.id, payload);
+        const updated = res.data || { ...editingItem, ...payload };
+        setCustomers((prev) => prev.map((c) => (c.id === editingItem.id ? { ...c, ...updated } : c)));
+        notify(res.message || `Data pelanggan "${payload.name}" berhasil diperbarui`);
+      } else {
+        const res = await customerApi.create(payload);
+        const created = res.data;
+        if (created) {
+          setCustomers((prev) => [created, ...prev]);
+        } else {
+          const listRes = await customerApi.list({ limit: 50 });
+          setCustomers(listRes.data || []);
+        }
+        notify(res.message || `Pelanggan "${payload.name}" berhasil ditambahkan`);
+      }
+      setModal(null);
+    } catch (err) {
+      notify(err.message || 'Gagal menyimpan data pelanggan', 'error');
+    } finally {
+      setSubmitting(false);
     }
-    setModal(null);
+  };
+
+  const handleOpenCustomerDetail = async (customer) => {
+    setSelectedCustomerForDetail(customer);
+    setCustomerDetailLoading(true);
+    try {
+      const res = await customerApi.detail(customer.id);
+      if (res.data) {
+        setSelectedCustomerForDetail(res.data);
+      }
+    } catch {
+      // keep fallback customer info
+    } finally {
+      setCustomerDetailLoading(false);
+    }
   };
 
   const handleDeleteCustomer = (customer) => {
-    const customerTx = transactions.filter((t) => t.customerId === customer.id);
-    if (customerTx.length > 0) {
+    const localTxCount =
+      customer.transactionCount ?? transactions.filter((t) => t.customerId === customer.id).length;
+    if (localTxCount > 0) {
       setConfirmDialog({
         isOpen: true,
         title: 'Tidak Dapat Menghapus Pelanggan',
-        message: `Pelanggan "${customer.name}" memiliki ${customerTx.length} riwayat transaksi dalam sistem.`,
+        message: `Pelanggan "${customer.name}" memiliki ${localTxCount} riwayat transaksi dalam sistem.`,
         isBlocked: true,
-        blockedReason: 'Untuk menjaga konsistensi riwayat nota cucian, pelanggan dengan transaksi aktif tidak dapat dihapus.',
+        blockedReason:
+          'Untuk menjaga konsistensi riwayat nota cucian, pelanggan dengan transaksi aktif tidak dapat dihapus.',
         onConfirm: () => {},
         onClose: () => setConfirmDialog((prev) => ({ ...prev, isOpen: false }))
       });
@@ -297,15 +510,20 @@ export default function App() {
       message: `Apakah Anda yakin ingin menghapus pelanggan "${customer.name}"? Tindakan ini tidak dapat dibatalkan.`,
       confirmText: 'Ya, Hapus Pelanggan',
       isBlocked: false,
-      onConfirm: () => {
-        setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
-        notify(`Pelanggan "${customer.name}" berhasil dihapus`);
+      onConfirm: async () => {
+        try {
+          const res = await customerApi.remove(customer.id);
+          setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
+          notify(res.message || `Pelanggan "${customer.name}" berhasil dihapus`);
+        } catch (err) {
+          notify(err.message || 'Gagal menghapus pelanggan', 'error');
+        }
       },
       onClose: () => setConfirmDialog((prev) => ({ ...prev, isOpen: false }))
     });
   };
 
-  // Service Management Handlers
+  // Service Management Handlers (Admin Only)
   const handleOpenService = (service = null) => {
     setEditingItem(service);
     setServiceForm(
@@ -322,7 +540,7 @@ export default function App() {
     setModal('service');
   };
 
-  const handleSaveService = (e) => {
+  const handleSaveService = async (e) => {
     e.preventDefault();
     if (!serviceForm.name.trim()) {
       notify('Nama layanan wajib diisi', 'error');
@@ -347,27 +565,42 @@ export default function App() {
       active: serviceForm.active
     };
 
-    if (editingItem) {
-      setServices((prev) =>
-        prev.map((s) => (s.id === editingItem.id ? { ...s, ...serviceData } : s))
-      );
-      notify(`Layanan "${serviceData.name}" berhasil diperbarui`);
-    } else {
-      const newService = {
-        id: Date.now(),
-        ...serviceData
-      };
-      setServices((prev) => [...prev, newService]);
-      notify(`Layanan baru "${newService.name}" berhasil ditambahkan`);
+    setSubmitting(true);
+    try {
+      if (editingItem) {
+        const res = await serviceApi.update(editingItem.id, serviceData);
+        const updated = res.data || { ...editingItem, ...serviceData };
+        setServices((prev) => prev.map((s) => (s.id === editingItem.id ? updated : s)));
+        notify(res.message || `Layanan "${serviceData.name}" berhasil diperbarui`);
+      } else {
+        const res = await serviceApi.create(serviceData);
+        if (res.data) {
+          setServices((prev) => [...prev, res.data]);
+        }
+        notify(res.message || `Layanan baru "${serviceData.name}" berhasil ditambahkan`);
+      }
+      setModal(null);
+    } catch (err) {
+      notify(err.message || 'Gagal menyimpan data layanan', 'error');
+    } finally {
+      setSubmitting(false);
     }
-    setModal(null);
   };
 
-  const handleToggleServiceActive = (service) => {
-    setServices((prev) =>
-      prev.map((s) => (s.id === service.id ? { ...s, active: !s.active } : s))
-    );
-    notify(`Status layanan "${service.name}" diubah menjadi ${!service.active ? 'Aktif' : 'Nonaktif'}`);
+  const handleToggleServiceActive = async (service) => {
+    try {
+      const nextActive = !service.active;
+      const res = await serviceApi.updateStatus(service.id, nextActive);
+      setServices((prev) =>
+        prev.map((s) => (s.id === service.id ? { ...s, active: nextActive } : s))
+      );
+      notify(
+        res.message ||
+          `Status layanan "${service.name}" diubah menjadi ${nextActive ? 'Aktif' : 'Nonaktif'}`
+      );
+    } catch (err) {
+      notify(err.message || 'Gagal mengubah status layanan', 'error');
+    }
   };
 
   const handleDeleteService = (service) => {
@@ -378,7 +611,8 @@ export default function App() {
         title: 'Layanan Memiliki Transaksi Terkait',
         message: `Layanan "${service.name}" digunakan oleh ${serviceTx.length} transaksi dalam sistem.`,
         isBlocked: true,
-        blockedReason: 'Anda disarankan untuk menonaktifkan layanan ini agar tidak dapat dipilih lagi, daripada menghapusnya.',
+        blockedReason:
+          'Anda disarankan untuk menonaktifkan layanan ini agar tidak dapat dipilih lagi, daripada menghapusnya.',
         onConfirm: () => {},
         onClose: () => setConfirmDialog((prev) => ({ ...prev, isOpen: false }))
       });
@@ -391,21 +625,35 @@ export default function App() {
       message: `Apakah Anda yakin ingin menghapus layanan "${service.name}" dari katalog?`,
       confirmText: 'Ya, Hapus Layanan',
       isBlocked: false,
-      onConfirm: () => {
-        setServices((prev) => prev.filter((s) => s.id !== service.id));
-        notify(`Layanan "${service.name}" berhasil dihapus`);
+      onConfirm: async () => {
+        try {
+          const res = await serviceApi.remove(service.id);
+          setServices((prev) => prev.filter((s) => s.id !== service.id));
+          notify(res.message || `Layanan "${service.name}" berhasil dihapus`);
+        } catch (err) {
+          notify(err.message || 'Gagal menghapus layanan', 'error');
+        }
       },
       onClose: () => setConfirmDialog((prev) => ({ ...prev, isOpen: false }))
     });
   };
 
+  const filteredTxCustomers = useMemo(() => {
+    const q = txCustomerSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.phone && c.phone.toLowerCase().includes(q))
+    );
+  }, [customers, txCustomerSearch]);
+
   // Transaction Creation Handlers
   const handleOpenTransaction = () => {
     const activeService = services.find((s) => s.active) || services[0];
-    const firstCustomer = customers[0];
 
+    setTxCustomerSearch('');
+    setTxCustomerDropdownOpen(false);
     setTxForm({
-      customerId: firstCustomer ? String(firstCustomer.id) : '',
+      customerId: '',
       serviceId: activeService ? String(activeService.id) : '',
       quantity: '1',
       paymentStatus: 'Belum Bayar',
@@ -416,11 +664,12 @@ export default function App() {
   };
 
   const currentSelectedService = serviceById(txForm.serviceId);
-  const currentCalculatedTotal = Math.max(0, Number(txForm.quantity) || 0) * (currentSelectedService?.price || 0);
+  const currentCalculatedTotal =
+    Math.max(0, Number(txForm.quantity) || 0) * (currentSelectedService?.price || 0);
   const currentEstimatedHours = currentSelectedService?.durationHours || 48;
   const currentEstimatedDate = new Date(Date.now() + currentEstimatedHours * 3600000);
 
-  const handleCreateTransaction = (e) => {
+  const handleCreateTransaction = async (e) => {
     e.preventDefault();
     if (!txForm.customerId) {
       notify('Pilih pelanggan terlebih dahulu', 'error');
@@ -436,88 +685,124 @@ export default function App() {
       return;
     }
 
-    const selectedService = serviceById(txForm.serviceId);
-    const now = new Date();
-    const newCode = generateTxCode(transactions);
+    setSubmitting(true);
+    try {
+      const res = await transactionApi.create({
+        customerId: Number(txForm.customerId),
+        serviceId: Number(txForm.serviceId),
+        quantity: qty,
+        paymentStatus: txForm.paymentStatus,
+        paymentMethod: txForm.paymentMethod,
+        note: txForm.note.trim()
+      });
 
-    const newTx = {
-      id: Date.now(),
-      code: newCode,
-      customerId: Number(txForm.customerId),
-      serviceId: Number(txForm.serviceId),
-      quantity: qty,
-      unitPrice: selectedService.price,
-      total: qty * selectedService.price,
-      createdAt: now.toISOString(),
-      estimatedAt: new Date(now.getTime() + selectedService.durationHours * 3600000).toISOString(),
-      status: 'Menunggu',
-      paymentStatus: txForm.paymentStatus,
-      paymentMethod: txForm.paymentMethod,
-      statusHistory: [
-        {
-          status: 'Menunggu',
-          at: now.toISOString(),
-          note: txForm.note.trim() || 'Cucian diterima di kasir'
-        }
-      ]
-    };
+      const createdTx = res.data;
+      setModal(null);
+      notify(res.message || `Transaksi ${createdTx?.code || ''} berhasil dicatat`);
 
-    setTransactions((prev) => [newTx, ...prev]);
-    setModal(null);
-    notify(`Transaksi ${newTx.code} berhasil dicatat`);
+      await refreshDashboardAndTransactions();
+      if (createdTx) {
+        setSelectedTxForReceipt(createdTx);
+      }
+    } catch (err) {
+      notify(err.message || 'Gagal mencatat transaksi baru', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-    // Offer to immediately view receipt
-    setSelectedTxForReceipt(newTx);
+  // Open Receipt with fresh detail
+  const handleOpenReceipt = async (tx) => {
+    setSelectedTxForReceipt(tx);
+    if (tx?.id && !tx.statusHistory) {
+      try {
+        const res = await transactionApi.detail(tx.id);
+        if (res.data) setSelectedTxForReceipt(res.data);
+      } catch {
+        // fallback to existing tx object
+      }
+    }
   };
 
   // Status & Payment Updates
-  const handleUpdateStatus = (transaction, newStatus, customNote = '') => {
-    if (transaction.status === newStatus && !customNote) return;
-    const now = new Date().toISOString();
-    const noteText = customNote || `Status pengerjaan diperbarui menjadi ${newStatus}`;
-
-    setTransactions((prev) =>
-      prev.map((t) =>
-        t.id === transaction.id
-          ? {
-              ...t,
-              status: newStatus,
-              statusHistory: [
-                ...t.statusHistory,
-                { status: newStatus, at: now, note: noteText }
-              ]
-            }
-          : t
-      )
-    );
-    notify(`Status ${transaction.code} diperbarui: ${newStatus}`);
-  };
-
-  const handleSaveStatusModal = ({ status, note }) => {
-    if (selectedTxForStatus) {
-      handleUpdateStatus(selectedTxForStatus, status, note);
+  const handleSaveStatusModal = async ({ status, note }) => {
+    if (!selectedTxForStatus) return;
+    setSubmitting(true);
+    try {
+      const res = await transactionApi.updateStatus(selectedTxForStatus.id, { status, note });
+      const updated = res.data;
+      notify(res.message || `Status ${selectedTxForStatus.code} diperbarui: ${status}`);
       setSelectedTxForStatus(null);
+
+      await refreshDashboardAndTransactions();
+      if (trackedTx && trackedTx.id === selectedTxForStatus.id && updated) {
+        setTrackedTx(updated);
+      }
+    } catch (err) {
+      notify(err.message || 'Gagal memperbarui status cucian', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleSavePaymentModal = ({ paymentStatus, paymentMethod }) => {
-    if (selectedTxForPayment) {
-      setTransactions((prev) =>
-        prev.map((t) =>
-          t.id === selectedTxForPayment.id
-            ? { ...t, paymentStatus, paymentMethod }
-            : t
-        )
+  const handleSavePaymentModal = async ({ paymentStatus, paymentMethod }) => {
+    if (!selectedTxForPayment) return;
+    setSubmitting(true);
+    try {
+      const res = await transactionApi.updatePayment(selectedTxForPayment.id, {
+        paymentStatus,
+        paymentMethod
+      });
+      const updated = res.data;
+      notify(
+        res.message ||
+          `Status pembayaran ${selectedTxForPayment.code} diubah menjadi ${paymentStatus}`
       );
-      notify(`Status pembayaran ${selectedTxForPayment.code} diubah menjadi ${paymentStatus}`);
       setSelectedTxForPayment(null);
+
+      await refreshDashboardAndTransactions();
+      if (trackedTx && trackedTx.id === selectedTxForPayment.id && updated) {
+        setTrackedTx({ ...trackedTx, ...updated });
+      }
+    } catch (err) {
+      notify(err.message || 'Gagal memperbarui status pembayaran', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  // Quick Tracking Jump
+  // Internal Tracking Lookup
+  const performInternalTracking = async (codeToLookup) => {
+    const trimmed = String(codeToLookup || '').trim();
+    if (!trimmed) {
+      setTrackedTx(null);
+      return;
+    }
+
+    setTrackingLoading(true);
+    try {
+      const localMatch = transactions.find(
+        (t) => t.code.toLowerCase() === trimmed.toLowerCase()
+      );
+      if (localMatch?.id) {
+        const res = await transactionApi.detail(localMatch.id);
+        setTrackedTx(res.data || localMatch);
+      } else {
+        const res = await trackingApi.lookup(trimmed);
+        setTrackedTx(res.data || null);
+      }
+    } catch (err) {
+      setTrackedTx(null);
+      notify(err.message || `Nomor nota "${trimmed}" tidak ditemukan`, 'error');
+    } finally {
+      setTrackingLoading(false);
+    }
+  };
+
   const handleJumpToTracking = (code) => {
     setTrackCode(code);
     setPage('Tracking Cucian');
+    performInternalTracking(code);
   };
 
   // Preset report date filters
@@ -528,17 +813,50 @@ export default function App() {
     setReportEnd(end.toISOString().slice(0, 10));
   };
 
+  const handleExportCsv = async () => {
+    try {
+      await reportApi.exportCsv({ startDate: reportStart, endDate: reportEnd });
+      notify('Laporan CSV berhasil diunduh');
+    } catch (err) {
+      notify(err.message || 'Gagal mengekspor laporan CSV', 'error');
+    }
+  };
+
   // ==========================================
-  // RENDER: LOGIN & PUBLIC TRACKING PORTAL
+  // RENDER: INITIAL AUTH CHECK / PUBLIC PORTAL / LOGIN
   // ==========================================
+  if (authChecking) {
+    return (
+      <div className="auth-checking-screen">
+        <div className="brand-mark">
+          <Waves size={24} />
+        </div>
+        <p>Memverifikasi sesi pengguna...</p>
+      </div>
+    );
+  }
+
   if (showPublicTracking) {
     return (
-      <PublicTrackingModal
-        transactions={transactions}
-        services={services}
-        onClose={() => setShowPublicTracking(false)}
-        onOpenReceipt={(t) => setSelectedTxForReceipt(t)}
-      />
+      <>
+        <PublicTrackingModal
+          transactions={transactions}
+          services={services}
+          onClose={() => setShowPublicTracking(false)}
+          onOpenReceipt={handleOpenReceipt}
+        />
+        {selectedTxForReceipt && (
+          <ReceiptModal
+            transaction={selectedTxForReceipt}
+            customer={customerById(selectedTxForReceipt.customerId)}
+            service={serviceById(selectedTxForReceipt.serviceId)}
+            storeSettings={storeSettings}
+            onClose={() => setSelectedTxForReceipt(null)}
+            onNotify={notify}
+          />
+        )}
+        <Toast toast={toast} onClose={() => setToast(null)} />
+      </>
     );
   }
 
@@ -565,7 +883,7 @@ export default function App() {
               <em>Visibilitas Real-time.</em>
             </h1>
             <p>
-              Kelola pencatatan cucian, katalog layanan, pembaruan status pengerjaan, tracking nota pelanggan, dan simulasi pembayaran dalam satu platform terpadu.
+              Kelola pencatatan cucian, katalog layanan, pembaruan status pengerjaan, tracking nota pelanggan, dan pembayaran dalam satu platform terpadu.
             </p>
 
             <div className="art-stats">
@@ -590,11 +908,11 @@ export default function App() {
           <div className="art-orb orb-two" />
 
           <div className="login-foot">
-           <span>&copy; 2026 Teteh Laundry</span>
+            <span>&copy; 2026 Teteh Laundry</span>
           </div>
         </div>
 
-        {/* Right Side: Login Form with Admin & Pegawai Demo Switcher */}
+        {/* Right Side: Real API Login Form */}
         <div className="login-panel">
           <div className="login-panel-inner">
             <div className="mobile-login-brand">
@@ -605,37 +923,44 @@ export default function App() {
             </div>
 
             <div className="login-heading">
-              <span className="eyebrow">WORKSPACE Login Teteh Laundry</span>
+              <span className="eyebrow">
+                WORKSPACE LOGIN TETEH LAUNDRY &bull;{' '}
+                {apiStatus === 'online'
+                  ? 'API TERHUBUNG'
+                  : apiStatus === 'offline'
+                  ? 'API OFFLINE'
+                  : 'MENGECEK API...'}
+              </span>
               <h2>Akses Sistem Laundry</h2>
-              <p>Pilih akun demo Admin atau Pegawai untuk mengevaluasi fitur.</p>
+              <p>Masuk menggunakan akun Admin atau Staff yang terdaftar di server.</p>
             </div>
 
-            {/* Quick Demo Switcher Pills */}
+            {/* Quick Credential Presets */}
             <div className="quick-samples mb-16">
-              <span className="qs-label">Pilihan Akses Cepat:</span>
+              <span className="qs-label">Isi Kredensial Cepat:</span>
               <button
                 type="button"
-                className={`sample-chip ${role === 'Admin' ? 'active font-bold' : ''}`}
+                className={`sample-chip ${loginName === 'admin' ? 'active font-bold' : ''}`}
                 onClick={() => applyDemoPreset('Admin')}
               >
-                <Shield size={12} /> Admin / Pemilik
+                <Shield size={12} /> Akun Admin
               </button>
               <button
                 type="button"
-                className={`sample-chip ${role === 'Pegawai' ? 'active font-bold' : ''}`}
+                className={`sample-chip ${loginName === 'pegawai' ? 'active font-bold' : ''}`}
                 onClick={() => applyDemoPreset('Pegawai')}
               >
-                <UserCheck size={12} /> Pegawai Kasir
+                <UserCheck size={12} /> Akun Staff
               </button>
             </div>
 
             <form onSubmit={handleLogin}>
               <label>
-                Nama Pengguna
+                Username atau Email
                 <input
                   value={loginName}
                   onChange={(e) => setLoginName(e.target.value)}
-                  placeholder="admin atau pegawai"
+                  placeholder="admin atau admin@tetehlaundry.local"
                   autoComplete="username"
                   required
                 />
@@ -647,24 +972,26 @@ export default function App() {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="laundry123"
+                  placeholder="Masukkan kata sandi"
                   autoComplete="current-password"
                   required
                 />
               </label>
 
-              <label>
-                Hak Akses Demo
-                <select value={role} onChange={(e) => setRole(e.target.value)}>
-                  <option value="Admin">Admin / Pemilik (Akses Seluruh Modul)</option>
-                  <option value="Pegawai">Pegawai (Operasional, Transaksi, Tracking)</option>
-                </select>
-              </label>
-
               {loginError && <p className="form-error">{loginError}</p>}
 
-              <button className="btn btn-primary login-submit" type="submit">
-                Masuk ke Workspace <ArrowRight size={17} />
+              <button
+                className="btn btn-primary login-submit"
+                type="submit"
+                disabled={loginSubmitting}
+              >
+                {loginSubmitting ? (
+                  'Memverifikasi...'
+                ) : (
+                  <>
+                    Masuk ke Workspace <ArrowRight size={17} />
+                  </>
+                )}
               </button>
             </form>
 
@@ -690,12 +1017,13 @@ export default function App() {
               <div>
                 <b>WARNING</b>
                 <p>
-                  Peringatan sistem ini hanya untuk pegawai resmi.Akses tidak sah dilarang keras dan dapat dituntut secara hukum
+                  Peringatan sistem ini hanya untuk pegawai resmi. Akses tidak sah dilarang keras dan dapat dituntut secara hukum.
                 </p>
               </div>
             </div>
           </div>
         </div>
+        <Toast toast={toast} onClose={() => setToast(null)} />
       </div>
     );
   }
@@ -704,6 +1032,7 @@ export default function App() {
   // RENDER: MAIN APPLICATION WORKSPACE
   // ==========================================
   const activeTxForTracking =
+    trackedTx ||
     transactions.find((t) => t.code.toLowerCase() === trackCode.trim().toLowerCase()) ||
     (!trackCode ? transactions[0] : null);
 
@@ -714,11 +1043,11 @@ export default function App() {
         page={page}
         setPage={setPage}
         role={role}
-        setRole={setRole}
         username={username}
         mobileNav={mobileNav}
         setMobileNav={setMobileNav}
         activeCount={activeCount}
+        storeSettings={storeSettings}
         onLogout={handleLogout}
         onShowHelp={() => setModal('help')}
       />
@@ -730,8 +1059,9 @@ export default function App() {
           page={page}
           username={username}
           role={role}
-          setRole={setRole}
+          apiStatus={apiStatus}
           setMobileNav={setMobileNav}
+          onLogout={handleLogout}
           onNotify={notify}
         />
 
@@ -755,7 +1085,9 @@ export default function App() {
                     'Layanan & Harga': 'Atur katalog layanan, tarif per kg/item, dan estimasi durasi.',
                     Transaksi: 'Pencatatan cucian masuk, nomor nota otomatis, dan status pengerjaan.',
                     'Tracking Cucian': 'Lacak perjalanan cucian dari status Menunggu hingga Diserahkan.',
-                    Laporan: 'Rekapitulasi transaksi, filter tanggal, dan ekspor data CSV.'
+                    Laporan: 'Rekapitulasi transaksi, filter tanggal, dan ekspor data CSV.',
+                    'Kelola Akun': 'Manajemen akun Admin & Staff, hak akses, dan status aktif.',
+                    'Pengaturan Outlet': 'Kelola profil outlet, alamat, kontak, dan footer struk nota.'
                   }[page]
                 }
               </p>
@@ -772,7 +1104,7 @@ export default function App() {
                 <Plus size={17} /> Tambah Pelanggan
               </button>
             )}
-            {page === 'Layanan & Harga' && role === 'Admin' && (
+            {page === 'Layanan & Harga' && isAdmin && (
               <button className="btn btn-primary" onClick={() => handleOpenService()}>
                 <Plus size={17} /> Tambah Layanan
               </button>
@@ -783,6 +1115,20 @@ export default function App() {
               </button>
             )}
           </div>
+
+          {workspaceError && (
+            <div className="blocked-notice mb-16">
+              <AlertCircle size={16} />
+              <span>{workspaceError}</span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm ml-auto"
+                onClick={loadWorkspaceData}
+              >
+                <RefreshCw size={13} /> Muat Ulang
+              </button>
+            </div>
+          )}
 
           {/* ==================================================== */}
           {/* TAB 1: DASHBOARD                                     */}
@@ -803,7 +1149,12 @@ export default function App() {
                   </p>
                 </div>
                 <div className="welcome-right">
-                  <span className="online-dot" /> DATA DUMMY AKTIF
+                  <span className="online-dot" />{' '}
+                  {workspaceLoading
+                    ? 'MENYINKRONKAN...'
+                    : apiStatus === 'online'
+                    ? 'TERHUBUNG MYSQL API'
+                    : 'MODE OFFLINE'}
                 </div>
               </div>
 
@@ -817,7 +1168,7 @@ export default function App() {
                     </span>
                   </div>
                   <div className="kpi-value">
-                    {String(todayTransactions.length).padStart(2, '0')} Nota
+                    {String(todayCount).padStart(2, '0')} Nota
                   </div>
                   <div className="kpi-trend">
                     <span className="trend-symbol">
@@ -910,8 +1261,9 @@ export default function App() {
                         </tr>
                       </thead>
                       <tbody>
-                        {transactions.slice(0, 5).map((t) => {
-                          const customer = customerById(t.customerId);
+                        {(dashboardSummary?.recentTransactions || transactions.slice(0, 5)).map((t) => {
+                          const customer = t.customer || customerById(t.customerId);
+                          const customerName = t.customerName || customer?.name || 'Pelanggan';
                           return (
                             <tr key={t.id}>
                               <td>
@@ -927,9 +1279,9 @@ export default function App() {
                               <td>
                                 <div className="customer-cell">
                                   <div className="mini-avatar">
-                                    {(customer?.name || '?').slice(0, 1)}
+                                    {customerName.slice(0, 1)}
                                   </div>
-                                  <span>{customer?.name || 'Pelanggan'}</span>
+                                  <span>{customerName}</span>
                                 </div>
                               </td>
                               <td className="amount">{money(t.total)}</td>
@@ -950,7 +1302,7 @@ export default function App() {
                                     type="button"
                                     className="icon-btn"
                                     title="Cetak Nota"
-                                    onClick={() => setSelectedTxForReceipt(t)}
+                                    onClick={() => handleOpenReceipt(t)}
                                   >
                                     <Printer size={16} />
                                   </button>
@@ -981,7 +1333,7 @@ export default function App() {
                       <p>Distribusi status {transactions.length} cucian</p>
                     </div>
                     <span className="tiny-live">
-                      <i /> LIVE DEMO
+                      <i /> LIVE API
                     </span>
                   </div>
 
@@ -992,7 +1344,12 @@ export default function App() {
 
                   <div className="workflow-list">
                     {STATUSES.map((s) => {
-                      const count = transactions.filter((t) => t.status === s).length;
+                      const breakdownMatch = dashboardSummary?.workflowBreakdown?.find(
+                        (w) => w.status === s
+                      );
+                      const count = breakdownMatch
+                        ? breakdownMatch.count
+                        : transactions.filter((t) => t.status === s).length;
                       const pct = transactions.length
                         ? Math.max((count / transactions.length) * 100, count ? 10 : 0)
                         : 0;
@@ -1030,9 +1387,9 @@ export default function App() {
                   <CheckCircle2 size={19} />
                 </div>
                 <div>
-                  <b>Workspace Berjalan Normal</b>
+                  <b>Workspace Terhubung dengan Server API</b>
                   <p>
-                    Data tersimpan di memori browser selama sesi aktif dan dapat di-refresh kembali ke seed awal.
+                    Seluruh data pelanggan, layanan, transaksi, dan riwayat status tersimpan persisten di database MySQL.
                   </p>
                 </div>
                 <span className="bottom-info-time">Pukul {timeOnly(new Date())}</span>
@@ -1081,7 +1438,9 @@ export default function App() {
                   </thead>
                   <tbody>
                     {filteredCustomers.map((c) => {
-                      const customerTx = transactions.filter((t) => t.customerId === c.id);
+                      const txCount =
+                        c.transactionCount ??
+                        transactions.filter((t) => t.customerId === c.id).length;
                       return (
                         <tr key={c.id}>
                           <td>
@@ -1106,10 +1465,10 @@ export default function App() {
                             <button
                               type="button"
                               className="count-pill clickable-pill"
-                              onClick={() => setSelectedCustomerForDetail(c)}
+                              onClick={() => handleOpenCustomerDetail(c)}
                               title="Klik untuk melihat riwayat transaksi lengkap"
                             >
-                              <ClipboardList size={12} /> {customerTx.length} Transaksi
+                              <ClipboardList size={12} /> {txCount} Transaksi
                             </button>
                           </td>
                           <td>
@@ -1118,7 +1477,7 @@ export default function App() {
                                 type="button"
                                 className="icon-btn"
                                 title="Lihat Profil & Riwayat"
-                                onClick={() => setSelectedCustomerForDetail(c)}
+                                onClick={() => handleOpenCustomerDetail(c)}
                               >
                                 <Eye size={16} />
                               </button>
@@ -1165,7 +1524,7 @@ export default function App() {
               </div>
 
               <div className="panel-footer">
-                <span>Manajemen database pelanggan prototipe</span>
+                <span>Manajemen database pelanggan MySQL</span>
                 <span>Menampilkan {filteredCustomers.length} dari {customers.length} data</span>
               </div>
             </section>
@@ -1176,20 +1535,13 @@ export default function App() {
           {/* ==================================================== */}
           {page === 'Layanan & Harga' && (
             <>
-              {role === 'Pegawai' ? (
+              {!isAdmin ? (
                 <div className="panel empty-state">
                   <Shield size={32} className="text-amber" />
                   <b>Akses Terbatas: Khusus Admin / Pemilik</b>
                   <span>
                     Sebagai Pegawai, Anda memiliki wewenang untuk transaksi dan tracking, namun pengaturan tarif layanan hanya dapat dikelola oleh Admin.
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-primary mt-8"
-                    onClick={() => setRole('Admin')}
-                  >
-                    Beralih ke Peran Admin
-                  </button>
                 </div>
               ) : (
                 <>
@@ -1339,8 +1691,8 @@ export default function App() {
                   </thead>
                   <tbody>
                     {filteredTransactions.map((t) => {
-                      const customer = customerById(t.customerId);
-                      const service = serviceById(t.serviceId);
+                      const customer = t.customer || customerById(t.customerId);
+                      const service = t.service || serviceById(t.serviceId);
 
                       return (
                         <tr key={t.id}>
@@ -1348,7 +1700,7 @@ export default function App() {
                             <button
                               type="button"
                               className="code-link"
-                              onClick={() => setSelectedTxForReceipt(t)}
+                              onClick={() => handleOpenReceipt(t)}
                               title="Klik untuk membuka nota"
                             >
                               {t.code}
@@ -1357,19 +1709,19 @@ export default function App() {
                           </td>
                           <td>
                             <div className="customer-cell">
-                              <b>{customer?.name || 'Pelanggan'}</b>
+                              <b>{customer?.name || t.customerName || 'Pelanggan'}</b>
                             </div>
                             <small className="cell-sub">{customer?.phone || '-'}</small>
                           </td>
                           <td>
-                            <b>{service?.name || '-'}</b>
+                            <b>{service?.name || t.serviceName || '-'}</b>
                             <small className="cell-sub">
-                              {t.quantity} {service?.unit || 'kg'} &times; {money(t.unitPrice)}
+                              {t.quantity} {service?.unit || t.unit || 'kg'} &times; {money(t.unitPrice)}
                             </small>
                           </td>
                           <td className="amount">{money(t.total)}</td>
                           <td>
-                            {/* Status Quick Dropdown or Modal Trigger */}
+                            {/* Status Modal Trigger */}
                             <button
                               type="button"
                               className="status-chip-btn"
@@ -1412,8 +1764,16 @@ export default function App() {
                               <button
                                 type="button"
                                 className="icon-btn"
+                                title="Kirim Notifikasi WhatsApp"
+                                onClick={() => setSelectedTxForWhatsapp(t)}
+                              >
+                                <MessageSquare size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
                                 title="Cetak Nota Transaksi"
-                                onClick={() => setSelectedTxForReceipt(t)}
+                                onClick={() => handleOpenReceipt(t)}
                               >
                                 <Printer size={15} />
                               </button>
@@ -1478,9 +1838,7 @@ export default function App() {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (!transactions.some((t) => t.code.toLowerCase() === trackCode.trim().toLowerCase())) {
-                      notify(`Nomor nota "${trackCode}" tidak ditemukan`, 'error');
-                    }
+                    performInternalTracking(trackCode);
                   }}
                 >
                   <div className="searchbox tracking-input">
@@ -1492,8 +1850,8 @@ export default function App() {
                       autoFocus
                     />
                   </div>
-                  <button className="btn btn-primary" type="submit">
-                    Lacak Cucian <ArrowRight size={16} />
+                  <button className="btn btn-primary" type="submit" disabled={trackingLoading}>
+                    {trackingLoading ? 'Mencari...' : 'Lacak Cucian'} <ArrowRight size={16} />
                   </button>
                 </form>
               </section>
@@ -1506,7 +1864,10 @@ export default function App() {
                     key={t.id}
                     type="button"
                     className={`sample-chip ${trackCode === t.code ? 'active font-bold' : ''}`}
-                    onClick={() => setTrackCode(t.code)}
+                    onClick={() => {
+                      setTrackCode(t.code);
+                      performInternalTracking(t.code);
+                    }}
                   >
                     {t.code} ({t.status})
                   </button>
@@ -1517,8 +1878,11 @@ export default function App() {
               {activeTxForTracking ? (
                 (() => {
                   const t = activeTxForTracking;
-                  const customer = customerById(t.customerId);
-                  const service = serviceById(t.serviceId);
+                  const customer = t.customer || customerById(t.customerId);
+                  const service = t.service || serviceById(t.serviceId);
+                  const customerName = t.customerName || customer?.name || 'Pelanggan';
+                  const serviceName = t.serviceName || service?.name || 'Layanan';
+                  const serviceUnit = t.unit || service?.unit || 'kg';
 
                   return (
                     <div className="tracking-result-grid">
@@ -1536,12 +1900,12 @@ export default function App() {
                         {/* Customer & Service Strip */}
                         <div className="track-customer">
                           <div className="mini-avatar">
-                            {(customer?.name || '?').slice(0, 1)}
+                            {customerName.slice(0, 1)}
                           </div>
                           <div>
-                            <b>{customer?.name || 'Pelanggan'}</b>
+                            <b>{customerName}</b>
                             <span>
-                              {service?.name} &bull; {t.quantity} {service?.unit}
+                              {serviceName} &bull; {t.quantity} {serviceUnit}
                             </span>
                           </div>
                           <strong>{money(t.total)}</strong>
@@ -1566,20 +1930,20 @@ export default function App() {
                         {/* Vertical Status Timeline */}
                         <h4 className="section-mini-title">Perjalanan Pengerjaan Cucian</h4>
                         <div className="status-timeline">
-                          {t.statusHistory.map((h, i) => (
+                          {(t.statusHistory || []).map((h, i, arr) => (
                             <div className="timeline-item" key={i}>
                               <div className="timeline-rail">
                                 <span className={`timeline-marker ${statusClass(h.status)}`}>
-                                  {i === t.statusHistory.length - 1 ? <Check size={12} /> : null}
+                                  {i === arr.length - 1 ? <Check size={12} /> : null}
                                 </span>
-                                {i < t.statusHistory.length - 1 && <i />}
+                                {i < arr.length - 1 && <i />}
                               </div>
                               <div className="timeline-copy">
                                 <b>{h.status}</b>
                                 <p>{h.note || 'Pembaruan operasional'}</p>
                                 <small>{dateTime(h.at)}</small>
                               </div>
-                              {i === t.statusHistory.length - 1 && (
+                              {i === arr.length - 1 && (
                                 <span className="current-label">TERKINI</span>
                               )}
                             </div>
@@ -1614,7 +1978,7 @@ export default function App() {
                           </div>
                           <div className="info-row">
                             <span>Pelanggan</span>
-                            <b>{customer?.name || '-'}</b>
+                            <b>{customerName}</b>
                           </div>
                           <div className="info-row">
                             <span>Nomor Telepon</span>
@@ -1637,9 +2001,17 @@ export default function App() {
                         <button
                           type="button"
                           className="outline-full"
-                          onClick={() => setSelectedTxForReceipt(t)}
+                          onClick={() => handleOpenReceipt(t)}
                         >
                           <Printer size={16} /> Cetak Nota Transaksi
+                        </button>
+
+                        <button
+                          type="button"
+                          className="outline-full mt-8"
+                          onClick={() => setSelectedTxForWhatsapp(t)}
+                        >
+                          <MessageSquare size={16} /> Kirim Update ke WhatsApp
                         </button>
 
                         <div className="support-note">
@@ -1672,20 +2044,13 @@ export default function App() {
           {/* ==================================================== */}
           {page === 'Laporan' && (
             <>
-              {role === 'Pegawai' ? (
+              {!isAdmin ? (
                 <div className="panel empty-state">
                   <Shield size={32} className="text-amber" />
                   <b>Akses Terbatas: Laporan Khusus Admin / Pemilik</b>
                   <span>
                     Laporan keuangan dan ekspor CSV hanya dapat diakses oleh pemilik atau administrator toko laundry.
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-primary mt-8"
-                    onClick={() => setRole('Admin')}
-                  >
-                    Beralih ke Peran Admin
-                  </button>
                 </div>
               ) : (
                 <>
@@ -1760,9 +2125,7 @@ export default function App() {
                       <button
                         type="button"
                         className="btn btn-primary"
-                        onClick={() =>
-                          exportTransactionsToCSV(reportTransactions, customers, services)
-                        }
+                        onClick={handleExportCsv}
                       >
                         <Download size={16} /> Ekspor CSV (Excel)
                       </button>
@@ -1778,7 +2141,9 @@ export default function App() {
                           <ClipboardList size={18} />
                         </span>
                       </div>
-                      <div className="kpi-value">{reportTransactions.length} Pesanan</div>
+                      <div className="kpi-value">
+                        {reportData?.summary?.totalTransactions ?? reportTransactions.length} Pesanan
+                      </div>
                       <div className="kpi-trend">Berdasarkan filter tanggal aktif</div>
                       <div className="kpi-accent blue" />
                     </article>
@@ -1792,9 +2157,10 @@ export default function App() {
                       </div>
                       <div className="kpi-value">
                         {money(
-                          reportTransactions
-                            .filter((t) => t.paymentStatus === 'Lunas')
-                            .reduce((sum, t) => sum + t.total, 0)
+                          reportData?.summary?.paidRevenue ??
+                            reportTransactions
+                              .filter((t) => t.paymentStatus === 'Lunas')
+                              .reduce((sum, t) => sum + t.total, 0)
                         )}
                       </div>
                       <div className="kpi-trend">Dana terkonfirmasi masuk</div>
@@ -1810,9 +2176,10 @@ export default function App() {
                       </div>
                       <div className="kpi-value">
                         {money(
-                          reportTransactions
-                            .filter((t) => t.paymentStatus !== 'Lunas')
-                            .reduce((sum, t) => sum + t.total, 0)
+                          reportData?.summary?.unpaidReceivable ??
+                            reportTransactions
+                              .filter((t) => t.paymentStatus !== 'Lunas')
+                              .reduce((sum, t) => sum + t.total, 0)
                         )}
                       </div>
                       <div className="kpi-trend">Status Belum Bayar atau DP</div>
@@ -1826,9 +2193,11 @@ export default function App() {
                       <div>
                         <h3>Rincian Transaksi Laporan</h3>
                         <p>
-                          {reportStart || reportEnd
+                          {reportLoading
+                            ? 'Memuat data laporan dari server...'
+                            : reportStart || reportEnd
                             ? `Periode: ${reportStart || 'Awal'} s.d. ${reportEnd || 'Sekarang'}`
-                            : 'Seluruh riwayat transaksi dalam database dummy'}
+                            : 'Seluruh riwayat transaksi tersimpan di database'}
                         </p>
                       </div>
                       <button
@@ -1855,14 +2224,15 @@ export default function App() {
                         </thead>
                         <tbody>
                           {reportTransactions.map((t) => {
-                            const c = customerById(t.customerId);
+                            const c = t.customer || customerById(t.customerId);
+                            const cName = t.customerName || c?.name || '-';
                             return (
                               <tr key={t.id}>
                                 <td>
                                   <strong className="code-text">{t.code}</strong>
                                 </td>
                                 <td>{dateFmt(t.createdAt)}</td>
-                                <td>{c?.name || '-'}</td>
+                                <td>{cName}</td>
                                 <td className="amount">{money(t.total)}</td>
                                 <td>
                                   <Badge>{t.status}</Badge>
@@ -1899,6 +2269,24 @@ export default function App() {
                 </>
               )}
             </>
+          )}
+          {/* ==================================================== */}
+          {/* TAB 7: KELOLA AKUN (Admin Only)                      */}
+          {/* ==================================================== */}
+          {page === 'Kelola Akun' && (
+            <AccountPage currentUser={currentUser} onNotify={notify} />
+          )}
+
+          {/* ==================================================== */}
+          {/* TAB 8: PENGATURAN OUTLET (Admin Only)                */}
+          {/* ==================================================== */}
+          {page === 'Pengaturan Outlet' && (
+            <StoreSettingsPage
+              isAdmin={isAdmin}
+              initialSettings={storeSettings}
+              onSettingsUpdated={setStoreSettings}
+              onNotify={notify}
+            />
           )}
         </div>
 
@@ -1964,8 +2352,12 @@ export default function App() {
               >
                 Batal
               </button>
-              <button className="btn btn-primary" type="submit">
-                {editingItem ? 'Simpan Perubahan' : 'Tambah Pelanggan'}
+              <button className="btn btn-primary" type="submit" disabled={submitting}>
+                {submitting
+                  ? 'Menyimpan...'
+                  : editingItem
+                  ? 'Simpan Perubahan'
+                  : 'Tambah Pelanggan'}
               </button>
             </div>
           </form>
@@ -2050,8 +2442,12 @@ export default function App() {
               >
                 Batal
               </button>
-              <button className="btn btn-primary" type="submit">
-                {editingItem ? 'Simpan Perubahan' : 'Tambahkan Layanan'}
+              <button className="btn btn-primary" type="submit" disabled={submitting}>
+                {submitting
+                  ? 'Menyimpan...'
+                  : editingItem
+                  ? 'Simpan Perubahan'
+                  : 'Tambahkan Layanan'}
               </button>
             </div>
           </form>
@@ -2068,19 +2464,68 @@ export default function App() {
         >
           <form className="modal-form" onSubmit={handleCreateTransaction}>
             <div className="form-two-col">
-              <label>
+              <label className="tx-customer-autocomplete">
                 Pilih Pelanggan *
-                <select
-                  value={txForm.customerId}
-                  onChange={(e) => setTxForm({ ...txForm, customerId: e.target.value })}
-                  required
-                >
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} &bull; {c.phone}
-                    </option>
-                  ))}
-                </select>
+                <div className="tx-autocomplete-wrap">
+                  <input
+                    type="text"
+                    value={txCustomerSearch}
+                    onFocus={() => setTxCustomerDropdownOpen(true)}
+                    onBlur={() => setTimeout(() => setTxCustomerDropdownOpen(false), 150)}
+                    onChange={(e) => {
+                      setTxCustomerSearch(e.target.value);
+                      setTxCustomerDropdownOpen(true);
+                      setTxForm((prev) => ({ ...prev, customerId: '' }));
+                    }}
+                    placeholder="Ketik nama atau no. HP pelanggan..."
+                    autoComplete="off"
+                    required
+                  />
+                  {txCustomerSearch && (
+                    <button
+                      type="button"
+                      className="tx-autocomplete-clear"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setTxCustomerSearch('');
+                        setTxForm((prev) => ({ ...prev, customerId: '' }));
+                        setTxCustomerDropdownOpen(true);
+                      }}
+                      aria-label="Hapus pilihan pelanggan"
+                    >
+                      <XCircle size={15} />
+                    </button>
+                  )}
+
+                  {txCustomerDropdownOpen && (
+                    <div className="tx-autocomplete-list" role="listbox">
+                      {filteredTxCustomers.length === 0 ? (
+                        <div className="tx-autocomplete-empty">
+                          Pelanggan tidak ditemukan
+                        </div>
+                      ) : (
+                        filteredTxCustomers.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`tx-autocomplete-item ${
+                              String(txForm.customerId) === String(c.id) ? 'active' : ''
+                            }`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setTxForm((prev) => ({ ...prev, customerId: String(c.id) }));
+                              setTxCustomerSearch(`${c.name} • ${c.phone}`);
+                              setTxCustomerDropdownOpen(false);
+                            }}
+                          >
+                            <strong>{c.name}</strong>
+                            <span>{c.phone}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
               </label>
 
               <label>
@@ -2154,7 +2599,7 @@ export default function App() {
               </label>
 
               <label>
-                Metode Pembayaran (Simulasi)
+                Metode Pembayaran
                 <select
                   value={txForm.paymentMethod}
                   onChange={(e) => setTxForm({ ...txForm, paymentMethod: e.target.value })}
@@ -2175,30 +2620,32 @@ export default function App() {
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => setModal(null)}
+                disabled={submitting}
               >
                 Batal
               </button>
-              <button className="btn btn-primary" type="submit">
-                <Plus size={16} /> Buat Transaksi &amp; Terbitkan Nota
+              <button className="btn btn-primary" type="submit" disabled={submitting}>
+                <Plus size={16} />{' '}
+                {submitting ? 'Menyimpan...' : 'Buat Transaksi & Terbitkan Nota'}
               </button>
             </div>
           </form>
         </Modal>
       )}
 
-      {/* 4. Modal Panduan Demo & Bantuan */}
+      {/* 4. Modal Panduan Operasional & Bantuan */}
       {modal === 'help' && (
         <Modal
-          title="Panduan Penggunaan Prototipe"
-          eyebrow="BANTUAN &amp; DOKUMENTASI DEMO"
+          title="Panduan Operasional Teteth OS"
+          eyebrow="BANTUAN &amp; DOKUMENTASI SISTEM"
           onClose={() => setModal(null)}
           wide
         >
           <div className="customer-detail-content">
             <div className="info-list">
               <div className="info-row">
-                <span>1. Peran Admin vs Pegawai</span>
-                <b>Ganti peran kapan saja via badge di sidebar atau topbar. Admin memiliki hak penuh termasuk Layanan &amp; Laporan.</b>
+                <span>1. Hak Akses Admin vs Staff</span>
+                <b>Hak akses dikontrol langsung oleh server. Admin memiliki akses penuh termasuk Layanan, Laporan, Kelola Akun, dan Pengaturan Outlet.</b>
               </div>
               <div className="info-row">
                 <span>2. Transaksi &amp; Perhitungan</span>
@@ -2241,10 +2688,15 @@ export default function App() {
           transaction={selectedTxForReceipt}
           customer={customerById(selectedTxForReceipt.customerId)}
           service={serviceById(selectedTxForReceipt.serviceId)}
+          storeSettings={storeSettings}
           onClose={() => setSelectedTxForReceipt(null)}
           onTrackTransaction={(code) => {
             setSelectedTxForReceipt(null);
             handleJumpToTracking(code);
+          }}
+          onSendWhatsapp={(tx) => {
+            setSelectedTxForReceipt(null);
+            setSelectedTxForWhatsapp(tx);
           }}
           onNotify={notify}
         />
@@ -2255,6 +2707,7 @@ export default function App() {
         <PaymentModal
           transaction={selectedTxForPayment}
           customer={customerById(selectedTxForPayment.customerId)}
+          submitting={submitting}
           onClose={() => setSelectedTxForPayment(null)}
           onSave={handleSavePaymentModal}
         />
@@ -2264,6 +2717,7 @@ export default function App() {
       {selectedTxForStatus && (
         <StatusModal
           transaction={selectedTxForStatus}
+          submitting={submitting}
           onClose={() => setSelectedTxForStatus(null)}
           onSave={handleSaveStatusModal}
         />
@@ -2275,9 +2729,20 @@ export default function App() {
           customer={selectedCustomerForDetail}
           transactions={transactions}
           services={services}
+          loading={customerDetailLoading}
           onClose={() => setSelectedCustomerForDetail(null)}
-          onOpenReceipt={(t) => setSelectedTxForReceipt(t)}
+          onOpenReceipt={handleOpenReceipt}
           onTrackTransaction={handleJumpToTracking}
+        />
+      )}
+
+      {/* 9. Modal Kirim WhatsApp (Fonnte) */}
+      {selectedTxForWhatsapp && (
+        <WhatsAppModal
+          transaction={selectedTxForWhatsapp}
+          customer={customerById(selectedTxForWhatsapp.customerId)}
+          onClose={() => setSelectedTxForWhatsapp(null)}
+          onNotify={notify}
         />
       )}
 
