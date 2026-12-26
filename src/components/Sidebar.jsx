@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -48,6 +48,15 @@ export default function Sidebar({
     setPage(name);
     setMobileNav(false);
   };
+
+  useEffect(() => {
+    if (!mobileNav) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileNav]);
 
   return (
     <>

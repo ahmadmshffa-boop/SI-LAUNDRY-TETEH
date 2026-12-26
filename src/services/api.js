@@ -166,6 +166,27 @@ export const authApi = {
   },
   logout() {
     return request('/auth/logout', { method: 'POST' });
+  },
+  requestPasswordReset({ email }) {
+    return request('/auth/forgot-password', {
+      method: 'POST',
+      auth: false,
+      body: { email }
+    });
+  },
+  verifyResetToken({ email, token }) {
+    return request('/auth/verify-reset-token', {
+      method: 'POST',
+      auth: false,
+      body: { email, token }
+    });
+  },
+  resetPassword({ email, token, password, confirmPassword }) {
+    return request('/auth/reset-password', {
+      method: 'POST',
+      auth: false,
+      body: { email, token, password, confirmPassword }
+    });
   }
 };
 
@@ -186,6 +207,12 @@ export const accountApi = {
     return request(`/admin/accounts/${id}/status`, {
       method: 'PATCH',
       body: { status }
+    });
+  },
+  resetPassword(id, payload) {
+    return request(`/admin/accounts/${id}/reset-password`, {
+      method: 'PATCH',
+      body: payload
     });
   }
 };
@@ -272,13 +299,28 @@ export const reportApi = {
   async exportCsv(params = {}, filename = 'laporan-laundry.csv') {
     const url = `${API_BASE_URL}/reports/transactions/export${buildQuery(params)}`;
     const token = tokenStorage.getToken();
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
-    });
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'GET',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+    } catch {
+      throw new ApiError(
+        'Tidak dapat terhubung ke server API. Pastikan backend Express berjalan dan konfigurasi API URL sesuai.',
+        { status: 0, code: 'NETWORK_ERROR' }
+      );
+    }
 
     if (!res.ok) {
-      throw await parseErrorResponse(res);
+      const err = await parseErrorResponse(res);
+      if (
+        (res.status === 401 || err.code === 'ACCOUNT_INACTIVE') &&
+        typeof unauthorizedHandler === 'function'
+      ) {
+        unauthorizedHandler(err);
+      }
+      throw err;
     }
 
     const blob = await res.blob();

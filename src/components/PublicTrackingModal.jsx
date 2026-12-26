@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Search,
   ScanSearch,
@@ -19,16 +19,25 @@ import { trackingApi } from '../services/api';
 const FALLBACK_SAMPLE_CODES = ['LDR-20261011-001', 'LDR-20261011-002', 'LDR-20261010-003'];
 
 export default function PublicTrackingModal({
+  initialCode = '',
   transactions = [],
   services = [],
   onClose,
   onOpenReceipt
 }) {
-  const [trackCode, setTrackCode] = useState('');
+  const [trackCode, setTrackCode] = useState(initialCode);
   const [matchedTx, setMatchedTx] = useState(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (initialCode && initialCode.trim()) {
+      setTrackCode(initialCode.trim());
+      performLookup(initialCode.trim());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCode]);
 
   const performLookup = async (rawCode) => {
     const trimmed = String(rawCode || '').trim();

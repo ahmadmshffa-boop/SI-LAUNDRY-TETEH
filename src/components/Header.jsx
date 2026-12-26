@@ -1,17 +1,56 @@
-import React from 'react';
-import { Menu, Bell, Shield, UserCheck, LogOut } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Menu,
+  Bell,
+  Shield,
+  UserCheck,
+  LogOut,
+  CheckCircle2,
+  AlertCircle,
+  CheckCheck,
+  Trash2
+} from 'lucide-react';
+import { dateTime } from '../data/formatters';
 
 export default function Header({
   page,
   username,
   role,
   apiStatus = 'online',
+  notifications = [],
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onClearNotifications,
   setMobileNav,
-  onLogout,
-  onNotify
+  onLogout
 }) {
   const isAdmin = String(role).toUpperCase() === 'ADMIN';
   const roleDisplay = isAdmin ? 'Admin' : 'Pegawai';
+
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef(null);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+
+    const handleOutsideClick = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [notifOpen]);
 
   return (
     <header className="topbar">
@@ -43,15 +82,99 @@ export default function Header({
           </span>
         </div>
 
-        <button
-          type="button"
-          className="icon-btn notification-btn"
-          onClick={() => onNotify('Semua data tersinkronisasi dengan server backend')}
-          aria-label="Notifikasi sistem"
-        >
-          <Bell size={18} />
-          <i />
-        </button>
+        {/* Notification Center */}
+        <div className="notif-wrap" ref={notifRef}>
+          <button
+            type="button"
+            className={`icon-btn notification-btn ${notifOpen ? 'active' : ''}`}
+            onClick={() => setNotifOpen((prev) => !prev)}
+            aria-label="Notifikasi aktivitas"
+            aria-expanded={notifOpen}
+            title="Riwayat Notifikasi Aktivitas"
+          >
+            <Bell size={18} />
+            {unreadCount > 0 && (
+              <span className="notif-count-badge">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
+          </button>
+
+          {notifOpen && (
+            <div className="notif-dropdown" role="dialog" aria-label="Daftar notifikasi">
+              <div className="notif-head">
+                <div>
+                  <strong>Notifikasi Aktivitas</strong>
+                  <span>
+                    {unreadCount > 0
+                      ? `${unreadCount} belum dibaca`
+                      : 'Semua notifikasi sudah dibaca'}
+                  </span>
+                </div>
+                <div className="notif-head-actions">
+                  {unreadCount > 0 && onMarkAllNotificationsRead && (
+                    <button
+                      type="button"
+                      className="notif-action-link"
+                      onClick={onMarkAllNotificationsRead}
+                      title="Tandai semua sudah dibaca"
+                    >
+                      <CheckCheck size={13} /> Baca Semua
+                    </button>
+                  )}
+                  {notifications.length > 0 && onClearNotifications && (
+                    <button
+                      type="button"
+                      className="notif-action-link danger"
+                      onClick={onClearNotifications}
+                      title="Hapus semua notifikasi"
+                    >
+                      <Trash2 size={13} /> Bersihkan
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="notif-list">
+                {notifications.length === 0 ? (
+                  <div className="notif-empty">
+                    <Bell size={22} />
+                    <b>Belum Ada Notifikasi</b>
+                    <span>
+                      Aktivitas tambah layanan, transaksi, perubahan status, dan pembaruan data akan muncul di sini.
+                    </span>
+                  </div>
+                ) : (
+                  notifications.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`notif-item ${item.read ? '' : 'unread'}`}
+                      onClick={() => {
+                        if (!item.read && onMarkNotificationRead) {
+                          onMarkNotificationRead(item.id);
+                        }
+                      }}
+                    >
+                      <span className={`notif-item-icon ${item.type === 'error' ? 'err' : 'ok'}`}>
+                        {item.type === 'error' ? (
+                          <AlertCircle size={15} />
+                        ) : (
+                          <CheckCircle2 size={15} />
+                        )}
+                      </span>
+                      <div className="notif-item-body">
+                        <p>{item.message}</p>
+                        <small>{dateTime(item.at)}</small>
+                      </div>
+                      {!item.read && <span className="notif-unread-dot" aria-label="Belum dibaca" />}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="top-profile">
           <div className="avatar small-avatar">

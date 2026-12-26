@@ -8,7 +8,8 @@ import {
   AlertTriangle,
   RefreshCw,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  KeyRound
 } from 'lucide-react';
 import AccountStatusBadge, { AccountRoleBadge } from './AccountStatusBadge';
 import { dateFmt } from '../../data/formatters';
@@ -22,6 +23,7 @@ export default function AccountTable({
   onRetry,
   onDetail,
   onEdit,
+  onResetPassword,
   onToggleStatus,
   onPageChange,
   onCreateNew
@@ -138,6 +140,16 @@ export default function AccountTable({
                       >
                         <Pencil size={16} />
                       </button>
+                      {acc.role === 'STAFF' && onResetPassword && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="Reset Password Staff"
+                          onClick={() => onResetPassword(acc)}
+                        >
+                          <KeyRound size={16} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={`icon-btn ${isActive ? 'danger-icon' : 'success-icon'}`}

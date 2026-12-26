@@ -70,6 +70,7 @@ import PublicTrackingModal from './components/PublicTrackingModal';
 import AccountPage from './components/accounts/AccountPage';
 import StoreSettingsPage from './components/StoreSettingsPage';
 import WhatsAppModal from './components/WhatsAppModal';
+import ForgotPasswordModal from './components/ForgotPasswordModal';
 
 export default function App() {
   // Authentication & Session State
@@ -79,7 +80,23 @@ export default function App() {
   const [password, setPassword] = useState('laundry123');
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
-  const [showPublicTracking, setShowPublicTracking] = useState(false);
+  const [initialPublicTrackCode, setInitialPublicTrackCode] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return (params.get('tracking') || params.get('track') || '').trim();
+    } catch {
+      return '';
+    }
+  });
+  const [showPublicTracking, setShowPublicTracking] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return Boolean((params.get('tracking') || params.get('track') || '').trim());
+    } catch {
+      return false;
+    }
+  });
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [apiStatus, setApiStatus] = useState('checking'); // 'checking' | 'online' | 'offline'
 
   const logged = Boolean(currentUser && tokenStorage.getToken());
@@ -113,6 +130,15 @@ export default function App() {
 
   // Notifications & Modals
   const [toast, setToast] = useState(null);
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      const saved = localStorage.getItem('teteh_os_notifications');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [modal, setModal] = useState(null); // 'customer' | 'service' | 'transaction' | 'help'
   const [editingItem, setEditingItem] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -154,10 +180,62 @@ export default function App() {
   const [txCustomerSearch, setTxCustomerSearch] = useState('');
   const [txCustomerDropdownOpen, setTxCustomerDropdownOpen] = useState(false);
 
-  // Helper Toast
+  // Helper Toast + Notification Center Log
   const notify = useCallback((msg, type = 'success') => {
     setToast({ message: msg, type });
     setTimeout(() => setToast(null), 3500);
+
+    if (msg) {
+      const entry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        message: msg,
+        type,
+        read: false,
+        at: new Date().toISOString()
+      };
+      setNotifications((prev) => {
+        const next = [entry, ...prev].slice(0, 30);
+        try {
+          localStorage.setItem('teteh_os_notifications', JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    }
+  }, []);
+
+  const handleMarkNotificationRead = useCallback((id) => {
+    setNotifications((prev) => {
+      const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
+      try {
+        localStorage.setItem('teteh_os_notifications', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => {
+      const next = prev.map((n) => ({ ...n, read: true }));
+      try {
+        localStorage.setItem('teteh_os_notifications', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleClearNotifications = useCallback(() => {
+    setNotifications([]);
+    try {
+      localStorage.removeItem('teteh_os_notifications');
+    } catch {
+      // ignore
+    }
   }, []);
 
   // Check API Health & Verify Existing Session
@@ -837,12 +915,25 @@ export default function App() {
   }
 
   if (showPublicTracking) {
+    const handleClosePublicTracking = () => {
+      setShowPublicTracking(false);
+      setInitialPublicTrackCode('');
+      try {
+        if (window.location.search) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      } catch {
+        // ignore history error
+      }
+    };
+
     return (
       <>
         <PublicTrackingModal
+          initialCode={initialPublicTrackCode}
           transactions={transactions}
           services={services}
-          onClose={() => setShowPublicTracking(false)}
+          onClose={handleClosePublicTracking}
           onOpenReceipt={handleOpenReceipt}
         />
         {selectedTxForReceipt && (
@@ -978,6 +1069,16 @@ export default function App() {
                 />
               </label>
 
+              <div className="forgot-password-row">
+                <button
+                  type="button"
+                  className="inline-link forgot-link-btn"
+                  onClick={() => setShowForgotPassword(true)}
+                >
+                  Lupa Password?
+                </button>
+              </div>
+
               {loginError && <p className="form-error">{loginError}</p>}
 
               <button
@@ -1023,6 +1124,18 @@ export default function App() {
             </div>
           </div>
         </div>
+        {showForgotPassword && (
+          <ForgotPasswordModal
+            initialEmail={loginName.includes('@') ? loginName : ''}
+            onClose={() => setShowForgotPassword(false)}
+            onSuccessReturn={(recoveredEmail) => {
+              if (recoveredEmail) setLoginName(recoveredEmail);
+              setPassword('');
+              setLoginError('');
+            }}
+            onNotify={notify}
+          />
+        )}
         <Toast toast={toast} onClose={() => setToast(null)} />
       </div>
     );
@@ -1060,9 +1173,12 @@ export default function App() {
           username={username}
           role={role}
           apiStatus={apiStatus}
+          notifications={notifications}
+          onMarkNotificationRead={handleMarkNotificationRead}
+          onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+          onClearNotifications={handleClearNotifications}
           setMobileNav={setMobileNav}
           onLogout={handleLogout}
-          onNotify={notify}
         />
 
         <div className="content-wrap">

@@ -7,6 +7,7 @@ import AccountTable from './AccountTable';
 import AccountForm from './AccountForm';
 import AccountDetailModal from './AccountDetailModal';
 import AccountConfirmationDialog from './AccountConfirmationDialog';
+import ResetPasswordModal from './ResetPasswordModal';
 
 export default function AccountPage({ currentUser, onNotify }) {
   const isAdmin = currentUser?.role === 'ADMIN';
@@ -40,6 +41,7 @@ export default function AccountPage({ currentUser, onNotify }) {
   const [formError, setFormError] = useState('');
 
   const [detailAccount, setDetailAccount] = useState(null);
+  const [resetPasswordAccount, setResetPasswordAccount] = useState(null);
   const [confirmAccount, setConfirmAccount] = useState(null);
   const [statusSubmitting, setStatusSubmitting] = useState(false);
 
@@ -246,6 +248,7 @@ export default function AccountPage({ currentUser, onNotify }) {
           onRetry={fetchAccounts}
           onDetail={handleOpenDetail}
           onEdit={handleOpenEdit}
+          onResetPassword={(acc) => setResetPasswordAccount(acc)}
           onToggleStatus={(acc) => setConfirmAccount(acc)}
           onPageChange={(nextPage) => setPage(nextPage)}
           onCreateNew={handleOpenCreate}
@@ -270,6 +273,15 @@ export default function AccountPage({ currentUser, onNotify }) {
         <AccountDetailModal
           account={detailAccount}
           onClose={() => setDetailAccount(null)}
+        />
+      )}
+
+      {resetPasswordAccount && (
+        <ResetPasswordModal
+          account={resetPasswordAccount}
+          currentUser={currentUser}
+          onClose={() => setResetPasswordAccount(null)}
+          onNotify={onNotify}
         />
       )}
 

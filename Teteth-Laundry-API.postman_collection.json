@@ -50,6 +50,16 @@
       "key": "txCode",
       "value": "LDR-20261011-001",
       "type": "string"
+    },
+    {
+      "key": "resetEmail",
+      "value": "admin@tetehlaundry.local",
+      "type": "string"
+    },
+    {
+      "key": "resetToken",
+      "value": "123456",
+      "type": "string"
     }
   ],
   "item": [
@@ -170,6 +180,78 @@
               "path": ["auth", "logout"]
             }
           }
+        },
+        {
+          "name": "Lupa Password (Kirim OTP Email)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{resetEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/forgot-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "forgot-password"]
+            }
+          }
+        },
+        {
+          "name": "Verifikasi OTP / Token Reset",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{resetEmail}}\",\n  \"token\": \"{{resetToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/verify-reset-token",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "verify-reset-token"]
+            }
+          }
+        },
+        {
+          "name": "Reset Password Baru (dengan OTP/Token)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{resetEmail}}\",\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"PasswordBaru123\",\n  \"confirmPassword\": \"PasswordBaru123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/reset-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "reset-password"]
+            }
+          }
         }
       ]
     },
@@ -274,6 +356,56 @@
               "raw": "{{baseUrl}}/admin/accounts/{{accountId}}/status",
               "host": ["{{baseUrl}}"],
               "path": ["admin", "accounts", "{{accountId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Reset Password Staff (Mode Instruksi / Token RST)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res && res.success && res.data && res.data.recoveryToken) {",
+                  "  pm.collectionVariables.set('resetToken', res.data.recoveryToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"instruction\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/{{accountId}}/reset-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "accounts", "{{accountId}}", "reset-password"]
+            }
+          }
+        },
+        {
+          "name": "Reset Password Staff (Mode Atur Password Baru)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"StaffBaru123\",\n  \"confirmPassword\": \"StaffBaru123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/{{accountId}}/reset-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "accounts", "{{accountId}}", "reset-password"]
             }
           }
         }

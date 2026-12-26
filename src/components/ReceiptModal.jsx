@@ -2,9 +2,6 @@ import React, { useState } from 'react';
 import {
   Printer,
   Waves,
-  QrCode,
-  Copy,
-  Check,
   ScanSearch,
   Phone,
   MapPin,
@@ -16,6 +13,7 @@ import {
 } from 'lucide-react';
 import Modal from './Modal';
 import Badge from './Badge';
+import QrCodeSvg from './QrCodeSvg';
 import { money, dateTime } from '../data/formatters';
 
 export default function ReceiptModal({
@@ -25,13 +23,18 @@ export default function ReceiptModal({
   storeSettings,
   onClose,
   onTrackTransaction,
-  onSendWhatsapp,
-  onNotify
+  onSendWhatsapp
 }) {
-  const [copied, setCopied] = useState(false);
   const [paperFormat, setPaperFormat] = useState('thermal58'); // 'thermal58' | 'standard'
 
   if (!transaction) return null;
+
+  const baseOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://localhost:5173';
+  const publicTrackingUrl = `${baseOrigin}/?tracking=${encodeURIComponent(transaction.code)}`;
+  const publicTrackingDisplay = publicTrackingUrl.replace(/^https?:\/\//, '');
 
   const resolvedCustomer = customer || transaction.customer || {
     id: transaction.customerId,
@@ -159,15 +162,6 @@ export default function ReceiptModal({
     } catch (err) {
       console.warn('Iframe print error, fallback to window.print', err);
       window.print();
-    }
-  };
-
-  const handleCopyCode = () => {
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(transaction.code);
-      setCopied(true);
-      if (onNotify) onNotify(`Kode tracking ${transaction.code} disalin ke clipboard!`);
-      setTimeout(() => setCopied(false), 2500);
     }
   };
 
@@ -340,63 +334,21 @@ export default function ReceiptModal({
                   <code>{transaction.code}</code>
                 </div>
 
-                {/* QR Code Thermal Monokrom Hitam-Putih */}
+                {/* QR Code Thermal Monokrom Hitam-Putih — Link Tracking Publik */}
                 <div className="thermal-qr-wrap">
-                  <svg
+                  <QrCodeSvg
+                    value={publicTrackingUrl}
+                    size={96}
+                    quietZone={2}
                     className="thermal-qr-svg"
-                    viewBox="0 0 100 100"
-                    width="80"
-                    height="80"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <rect width="100" height="100" fill="#ffffff" />
-                    {/* Position detection corners */}
-                    <rect x="6" y="6" width="30" height="30" fill="#000000" />
-                    <rect x="12" y="12" width="18" height="18" fill="#ffffff" />
-                    <rect x="16" y="16" width="10" height="10" fill="#000000" />
-
-                    <rect x="64" y="6" width="30" height="30" fill="#000000" />
-                    <rect x="70" y="12" width="18" height="18" fill="#ffffff" />
-                    <rect x="74" y="16" width="10" height="10" fill="#000000" />
-
-                    <rect x="6" y="64" width="30" height="30" fill="#000000" />
-                    <rect x="12" y="70" width="18" height="18" fill="#ffffff" />
-                    <rect x="16" y="74" width="10" height="10" fill="#000000" />
-
-                    {/* Data dots */}
-                    <rect x="42" y="10" width="7" height="7" fill="#000000" />
-                    <rect x="52" y="10" width="7" height="7" fill="#000000" />
-                    <rect x="42" y="22" width="7" height="7" fill="#000000" />
-                    <rect x="52" y="28" width="7" height="7" fill="#000000" />
-                    <rect x="10" y="44" width="7" height="7" fill="#000000" />
-                    <rect x="22" y="50" width="7" height="7" fill="#000000" />
-                    <rect x="42" y="44" width="16" height="16" fill="#000000" />
-                    <rect x="64" y="44" width="7" height="7" fill="#000000" />
-                    <rect x="76" y="50" width="7" height="7" fill="#000000" />
-                    <rect x="84" y="44" width="7" height="7" fill="#000000" />
-                    <rect x="44" y="68" width="7" height="7" fill="#000000" />
-                    <rect x="54" y="78" width="7" height="7" fill="#000000" />
-                    <rect x="68" y="68" width="9" height="9" fill="#000000" />
-                    <rect x="82" y="78" width="7" height="7" fill="#000000" />
-                  </svg>
+                  />
                 </div>
 
                 <p className="thermal-track-info">
-                  Scan QR / Lacak status cucian secara mandiri 24 jam melalui portal online:
+                  Scan QR untuk lacak status cucian secara mandiri 24 jam:
                   <br />
-                  <b>freshfold.laundryos.app/tracking</b>
+                  <b>{publicTrackingDisplay}</b>
                 </p>
-
-                <div className="thermal-copy-action no-print">
-                  <button
-                    type="button"
-                    className="thermal-copy-btn"
-                    onClick={handleCopyCode}
-                  >
-                    {copied ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copied ? 'Tersalin!' : 'Salin Nomor Kode'}</span>
-                  </button>
-                </div>
               </div>
 
               <div className="thermal-dashed-line" />
@@ -593,7 +545,12 @@ export default function ReceiptModal({
             <div className="official-tracking-box">
               <div className="tracking-box-left">
                 <div className="qr-visual-box">
-                  <QrCode size={48} className="official-qr-code" />
+                  <QrCodeSvg
+                    value={publicTrackingUrl}
+                    size={84}
+                    quietZone={2}
+                    className="official-qr-code"
+                  />
                   <span className="qr-scan-label">SCAN UNTUK LACAK</span>
                 </div>
 
@@ -604,18 +561,10 @@ export default function ReceiptModal({
                   </div>
                   <div className="track-code-display">
                     <code className="highlight-code">{transaction.code}</code>
-                    <button
-                      type="button"
-                      className="copy-code-btn no-print"
-                      onClick={handleCopyCode}
-                    >
-                      {copied ? <Check size={14} className="text-green" /> : <Copy size={14} />}
-                      <span>{copied ? 'Tersalin!' : 'Salin Kode'}</span>
-                    </button>
                   </div>
                   <p className="track-instructions">
-                    Lacak tahapan cucian secara real-time via:
-                    <b className="portal-url"> freshfold.laundryos.app/tracking</b>
+                    Scan QR atau kunjungi:
+                    <b className="portal-url"> {publicTrackingDisplay}</b>
                   </p>
                 </div>
               </div>
