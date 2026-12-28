@@ -41,6 +41,7 @@ import {
   statusClass,
   STATUSES
 } from './data/formatters';
+import { exportReportToExcel } from './utils/excelExporter';
 
 import {
   healthApi,
@@ -891,12 +892,21 @@ export default function App() {
     setReportEnd(end.toISOString().slice(0, 10));
   };
 
-  const handleExportCsv = async () => {
+  const handleExportExcel = () => {
     try {
-      await reportApi.exportCsv({ startDate: reportStart, endDate: reportEnd });
-      notify('Laporan CSV berhasil diunduh');
+      const filename = exportReportToExcel({
+        transactions: reportTransactions,
+        customers,
+        services,
+        summary: reportData?.summary || null,
+        storeSettings,
+        startDate: reportStart,
+        endDate: reportEnd,
+        printedBy: username
+      });
+      notify(`Laporan Excel (${filename}) berhasil diunduh`);
     } catch (err) {
-      notify(err.message || 'Gagal mengekspor laporan CSV', 'error');
+      notify(err.message || 'Gagal mengekspor laporan Excel', 'error');
     }
   };
 
@@ -1201,7 +1211,7 @@ export default function App() {
                     'Layanan & Harga': 'Atur katalog layanan, tarif per kg/item, dan estimasi durasi.',
                     Transaksi: 'Pencatatan cucian masuk, nomor nota otomatis, dan status pengerjaan.',
                     'Tracking Cucian': 'Lacak perjalanan cucian dari status Menunggu hingga Diserahkan.',
-                    Laporan: 'Rekapitulasi transaksi, filter tanggal, dan ekspor data CSV.',
+                    Laporan: 'Rekapitulasi transaksi, filter tanggal, dan ekspor laporan Excel (.xlsx).',
                     'Kelola Akun': 'Manajemen akun Admin & Staff, hak akses, dan status aktif.',
                     'Pengaturan Outlet': 'Kelola profil outlet, alamat, kontak, dan footer struk nota.'
                   }[page]
@@ -2241,9 +2251,10 @@ export default function App() {
                       <button
                         type="button"
                         className="btn btn-primary"
-                        onClick={handleExportCsv}
+                        onClick={handleExportExcel}
+                        disabled={reportLoading}
                       >
-                        <Download size={16} /> Ekspor CSV (Excel)
+                        <Download size={16} /> Unduh Excel (.xlsx)
                       </button>
                     </div>
                   </section>
@@ -2316,13 +2327,6 @@ export default function App() {
                             : 'Seluruh riwayat transaksi tersimpan di database'}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary no-print"
-                        onClick={() => window.print()}
-                      >
-                        <Printer size={16} /> Cetak / PDF Laporan
-                      </button>
                     </div>
 
                     <div className="table-wrap">
