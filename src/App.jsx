@@ -2756,7 +2756,7 @@ export default function App() {
       {/* 4. Modal Panduan Operasional & Bantuan */}
       {modal === 'help' && (
         <Modal
-          title="Panduan Operasional Teteth OS"
+          title="Panduan Operasional Teteh OS"
           eyebrow="BANTUAN &amp; DOKUMENTASI SISTEM"
           onClose={() => setModal(null)}
           wide
@@ -2764,28 +2764,32 @@ export default function App() {
           <div className="customer-detail-content">
             <div className="info-list">
               <div className="info-row">
-                <span>1. Hak Akses Admin vs Staff</span>
-                <b>Hak akses dikontrol langsung oleh server. Admin memiliki akses penuh termasuk Layanan, Laporan, Kelola Akun, dan Pengaturan Outlet.</b>
+                <span>1. Hak Akses Admin &amp; Staff</span>
+                <b>Hak akses dikelola otomatis oleh server. Admin dapat mengelola Layanan &amp; Harga, Laporan Excel, Kelola Akun, serta Pengaturan Outlet, sedangkan Staff fokus pada Dashboard, Pelanggan, Transaksi, dan Tracking Cucian.</b>
               </div>
               <div className="info-row">
-                <span>2. Transaksi &amp; Perhitungan</span>
-                <b>Kuantitas &times; Tarif otomatis terhitung. Estimasi selesai dihitung dari waktu input + durasi layanan.</b>
+                <span>2. Pencatatan Transaksi &amp; Cari Pelanggan</span>
+                <b>Gunakan kolom pencarian nama atau nomor HP pelanggan saat membuat transaksi baru. Total biaya, nomor nota (LDR-YYYYMMDD-XXX), dan estimasi selesai dihitung otomatis sesuai layanan yang dipilih.</b>
               </div>
               <div className="info-row">
-                <span>3. Status Cucian &amp; Timeline</span>
-                <b>Klik status cucian pada tabel transaksi untuk menambah entri riwayat dan catatan operasional pengerjaan.</b>
+                <span>3. Status Cucian &amp; Pembayaran</span>
+                <b>Klik badge status cucian (Menunggu hingga Selesai/Diserahkan) untuk mencatat progres dan catatan operasional. Klik badge pembayaran untuk memperbarui status Belum Bayar, DP, atau Lunas (Tunai / Transfer / QRIS).</b>
               </div>
               <div className="info-row">
-                <span>4. Cetak Nota Transaksi</span>
-                <b>Klik ikon printer pada transaksi untuk melihat struk nota resmi dan mencetak lewat dialog cetak browser.</b>
+                <span>4. Cetak Nota &amp; QR Code Tracking</span>
+                <b>Klik ikon printer pada transaksi untuk mencetak struk thermal 58mm atau nota A4. Setiap struk dilengkapi QR Code yang langsung mengarah ke halaman tracking publik cucian pelanggan.</b>
               </div>
               <div className="info-row">
-                <span>5. Tracking Publik Pelanggan</span>
-                <b>Buka &quot;Tracking Publik&quot; di layar masuk demo untuk mensimulasikan pencarian nota oleh pelanggan.</b>
+                <span>5. Tracking Publik &amp; WhatsApp</span>
+                <b>Pelanggan dapat memindai QR Code pada struk atau membuka menu Tracking Publik di halaman login untuk memantau progres cucian tanpa login. Kasir dan Admin juga dapat mengirim pembaruan status ke WhatsApp pelanggan.</b>
               </div>
               <div className="info-row">
-                <span>6. Ekspor Laporan CSV</span>
-                <b>Pada halaman Laporan, filter periode tanggal dan klik &quot;Ekspor CSV&quot; untuk mengunduh rekap spreadsheet.</b>
+                <span>6. Laporan Keuangan (Excel .xlsx)</span>
+                <b>Khusus Admin: filter periode transaksi pada halaman Laporan lalu klik &quot;Ekspor Excel (.xlsx)&quot; untuk mengunduh rekap keuangan rapi lengkap dengan kop outlet, ringkasan KPI, dan rumus total otomatis.</b>
+              </div>
+              <div className="info-row">
+                <span>7. Akun, Lupa Password &amp; Notifikasi</span>
+                <b>Admin dapat menambah akun serta mereset password akun Staff melalui Kelola Akun. Pemulihan password mandiri tersedia lewat &quot;Lupa Password?&quot; (OTP Email) di halaman login. Seluruh riwayat aktivitas tercatat pada ikon lonceng di bagian atas.</b>
               </div>
             </div>
 

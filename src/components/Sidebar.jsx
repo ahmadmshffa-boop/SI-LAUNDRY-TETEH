@@ -123,15 +123,6 @@ export default function Sidebar({
           })}
         </nav>
 
-        {/* Staff Notice */}
-        {!isAdmin && (
-          <div className="pegawai-role-note">
-            <small>
-              <strong>Mode Staff:</strong> Akses layanan, laporan keuangan, dan kelola akun khusus untuk Admin/Pemilik.
-            </small>
-          </div>
-        )}
-
         {/* Sidebar Footer */}
         <div className="sidebar-bottom">
           <div className="help-card">
