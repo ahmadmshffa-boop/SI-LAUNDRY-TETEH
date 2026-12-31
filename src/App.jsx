@@ -486,17 +486,6 @@ export default function App() {
     }
   };
 
-  // Quick login credential presets (still authenticates against real backend!)
-  const applyDemoPreset = (presetRole) => {
-    if (presetRole === 'Admin') {
-      setLoginName('admin');
-      setPassword('laundry123');
-    } else {
-      setLoginName('pegawai');
-      setPassword('laundry123');
-    }
-  };
-
   // Customer Management Handlers
   const handleOpenCustomer = (customer = null) => {
     setEditingItem(customer);
@@ -1034,25 +1023,6 @@ export default function App() {
               </span>
               <h2>Akses Sistem Laundry</h2>
               <p>Masuk menggunakan akun Admin atau Staff yang terdaftar di server.</p>
-            </div>
-
-            {/* Quick Credential Presets */}
-            <div className="quick-samples mb-16">
-              <span className="qs-label">Isi Kredensial Cepat:</span>
-              <button
-                type="button"
-                className={`sample-chip ${loginName === 'admin' ? 'active font-bold' : ''}`}
-                onClick={() => applyDemoPreset('Admin')}
-              >
-                <Shield size={12} /> Akun Admin
-              </button>
-              <button
-                type="button"
-                className={`sample-chip ${loginName === 'pegawai' ? 'active font-bold' : ''}`}
-                onClick={() => applyDemoPreset('Pegawai')}
-              >
-                <UserCheck size={12} /> Akun Staff
-              </button>
             </div>
 
             <form onSubmit={handleLogin}>
