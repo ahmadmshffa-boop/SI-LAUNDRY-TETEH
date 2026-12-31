@@ -8,6 +8,7 @@ import {
   Wallet,
   PackageCheck,
   Eye,
+  EyeOff,
   Pencil,
   Trash2,
   Download,
@@ -79,6 +80,7 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState(() => Boolean(tokenStorage.getToken()));
   const [loginName, setLoginName] = useState('admin');
   const [password, setPassword] = useState('laundry123');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [initialPublicTrackCode, setInitialPublicTrackCode] = useState(() => {
@@ -1039,14 +1041,25 @@ export default function App() {
 
               <label>
                 Kata Sandi
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi"
-                  autoComplete="current-password"
-                  required
-                />
+                <div className="password-input-wrap">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi"
+                    autoComplete="current-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle-btn"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                    title={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
               </label>
 
               <div className="forgot-password-row">
